@@ -1,11 +1,16 @@
 //! Bridges Helix's ChangeSets to CRDT operations.
+//!
+//! Remote changes come from the events Loro emits while importing, which
+//! cost as much as the update. Diffing versions instead replays history.
+
+use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use helix_core::{Change, ChangeSet, Operation, Rope};
 use loro::{
     cursor::{Cursor, Side},
     event::Diff,
-    ExportMode, LoroDoc, LoroText, TextDelta,
+    ContainerTrait, EventTriggerKind, ExportMode, LoroDoc, LoroText, TextDelta,
 };
 
 const TEXT_ID: &str = "text";
@@ -13,15 +18,12 @@ const TEXT_ID: &str = "text";
 pub struct Replica {
     doc: LoroDoc,
     text: LoroText,
+    imported: Arc<Mutex<Vec<TextDelta>>>,
 }
 
 impl Replica {
     pub fn new(text: &Rope) -> Self {
-        let doc = LoroDoc::new();
-        let replica = Self {
-            text: doc.get_text(TEXT_ID),
-            doc,
-        };
+        let replica = Self::empty();
         replica
             .text
             .insert(0, &text.to_string())
@@ -33,9 +35,29 @@ impl Replica {
     /// A replica with no content yet, to fill in with a snapshot.
     pub fn empty() -> Self {
         let doc = LoroDoc::new();
+        let text = doc.get_text(TEXT_ID);
+        let imported = Arc::new(Mutex::new(Vec::new()));
+
+        let deltas = imported.clone();
+        doc.subscribe(
+            &text.id(),
+            Arc::new(move |event| {
+                if event.triggered_by != EventTriggerKind::Import {
+                    return;
+                }
+                for diff in event.events {
+                    if let Diff::Text(delta) = diff.diff {
+                        deltas.lock().unwrap().extend(delta);
+                    }
+                }
+            }),
+        )
+        .detach();
+
         Self {
-            text: doc.get_text(TEXT_ID),
             doc,
+            text,
+            imported,
         }
     }
 
@@ -93,26 +115,19 @@ impl Replica {
     /// The changes are empty when Loro keeps the update pending
     /// until its dependencies arrive.
     pub fn from_remote(&mut self, update: &[u8]) -> Result<Vec<Change>> {
-        let before = self.doc.state_frontiers();
-        self.doc.import(update)?;
-        let after = self.doc.state_frontiers();
+        let imported = self.doc.import(update);
+        let deltas = std::mem::take(&mut *self.imported.lock().unwrap());
+        imported?;
 
         let mut changes = Vec::new();
         let mut pos = 0;
-        for (_, diff) in self.doc.diff(&before, &after)?.iter() {
-            let Diff::Text(deltas) = diff else {
-                continue;
-            };
-            for delta in deltas {
-                match delta {
-                    TextDelta::Retain { retain, .. } => pos += retain,
-                    TextDelta::Insert { insert, .. } => {
-                        changes.push((pos, pos, Some(insert.as_str().into())))
-                    }
-                    TextDelta::Delete { delete } => {
-                        changes.push((pos, pos + delete, None));
-                        pos += delete;
-                    }
+        for delta in deltas {
+            match delta {
+                TextDelta::Retain { retain, .. } => pos += retain,
+                TextDelta::Insert { insert, .. } => changes.push((pos, pos, Some(insert.into()))),
+                TextDelta::Delete { delete } => {
+                    changes.push((pos, pos + delete, None));
+                    pos += delete;
                 }
             }
         }
