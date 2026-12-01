@@ -16,6 +16,47 @@
 
 </div>
 
+> [!WARNING]
+> This is a fork of Helix that adds real-time collaborative editing. It is an
+> alpha, not an official Helix feature: expect bugs, and keep your own copy of
+> anything important.
+
+# Collaborative editing
+
+Several people edit the same buffers at once, each in their own Helix. There
+is no server: editors connect peer to peer with
+[iroh](https://www.iroh.computer/), and merge edits with the
+[Loro](https://loro.dev/) CRDT.
+
+## Try it
+
+Download `hx` from the [latest release](https://github.com/JulianGCalderon-FIUBA/helix/releases/latest),
+extract it and run `./hx` from the extracted folder. Or build it:
+
+```sh
+git clone https://github.com/JulianGCalderon-FIUBA/helix
+cd helix
+cargo run --release
+```
+
+Neither replaces a Helix you already have installed.
+
+To start a session, open a file and:
+
+1. Press `Space m n` to yank the session ticket, and send it to the others.
+2. Press `Space m s` to share the buffer.
+
+To join one:
+
+1. Copy the ticket and press `Space m j`, or run `:session-join <ticket>`.
+2. Press `Space m f` and pick the buffer.
+
+See [Collaborative editing](./book/src/collaboration.md) for the rest, and
+[the issues](https://github.com/JulianGCalderon-FIUBA/helix/issues) for known
+bugs. Feedback is very welcome.
+
+# Helix
+
 ![Screenshot](./screenshot.png)
 
 A [Kakoune](https://github.com/mawww/kakoune) / [Neovim](https://github.com/neovim/neovim) inspired editor, written in Rust.
