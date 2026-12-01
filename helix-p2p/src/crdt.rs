@@ -1,9 +1,9 @@
 //! Bridges Helix's ChangeSets to CRDT operations.
-//!
-//! Remote changes come from the events Loro emits while importing, which
-//! cost as much as the update. Diffing versions instead replays history.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    mpsc::{channel, Receiver},
+    Arc,
+};
 
 use anyhow::Result;
 use helix_core::{Change, ChangeSet, Operation, Rope};
@@ -18,7 +18,7 @@ const TEXT_ID: &str = "text";
 pub struct Replica {
     doc: LoroDoc,
     text: LoroText,
-    imported: Arc<Mutex<Vec<TextDelta>>>,
+    imported: Receiver<TextDelta>,
 }
 
 impl Replica {
@@ -36,9 +36,7 @@ impl Replica {
     pub fn empty() -> Self {
         let doc = LoroDoc::new();
         let text = doc.get_text(TEXT_ID);
-        let imported = Arc::new(Mutex::new(Vec::new()));
-
-        let deltas = imported.clone();
+        let (sender, imported) = channel();
         doc.subscribe(
             &text.id(),
             Arc::new(move |event| {
@@ -46,8 +44,12 @@ impl Replica {
                     return;
                 }
                 for diff in event.events {
-                    if let Diff::Text(delta) = diff.diff {
-                        deltas.lock().unwrap().extend(delta);
+                    if let Diff::Text(deltas) = diff.diff {
+                        for delta in deltas {
+                            sender
+                                .send(delta)
+                                .expect("the replica owns the subscription");
+                        }
                     }
                 }
             }),
@@ -116,7 +118,7 @@ impl Replica {
     /// until its dependencies arrive.
     pub fn from_remote(&mut self, update: &[u8]) -> Result<Vec<Change>> {
         let imported = self.doc.import(update);
-        let deltas = std::mem::take(&mut *self.imported.lock().unwrap());
+        let deltas: Vec<_> = self.imported.try_iter().collect();
         imported?;
 
         let mut changes = Vec::new();
