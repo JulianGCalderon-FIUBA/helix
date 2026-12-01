@@ -1,0 +1,30 @@
+[package]
+name = "helix-peer"
+description = "A headless editor that joins collaboration sessions and edits on its own"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+categories.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[[bin]]
+name = "hx-peer"
+path = "src/main.rs"
+
+[dependencies]
+helix-core = { path = "../helix-core" }
+helix-event = { path = "../helix-event" }
+helix-loader = { path = "../helix-loader" }
+helix-p2p = { path = "../helix-p2p" }
+helix-term = { path = "../helix-term" }
+helix-view = { path = "../helix-view" }
+
+anyhow = "1"
+arc-swap.workspace = true
+rand = "0.9.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
