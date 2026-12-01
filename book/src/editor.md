@@ -570,9 +570,9 @@ trusted = ["~/src/github.com/me/*"]
 
 ### `[editor.p2p]` Section
 
-Controls p2p module.
+Options for [collaborative editing](./collaboration.md).
 
-| Key      | Description                                                              | Default |
-| ---      | ---                                                                      | ---     |
-| `enable` | Enable p2p module                                                        | `true`  |
-| `name`   | Public name                                                              | Address |
+| Key      | Description                                              | Default            |
+| ---      | ---                                                      | ---                |
+| `enable` | Enable collaborative editing. Only read at startup       | `true`             |
+| `name`   | Name that peers see. Read when starting or joining       | A short random ID  |
