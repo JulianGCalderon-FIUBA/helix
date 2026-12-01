@@ -307,6 +307,52 @@ mod tests {
         assert_eq!(b.text, "");
     }
 
+    // Buffers follow the changes reported on import, so these must match the
+    // replica for any interleaving, including multi-range edits.
+    #[test]
+    fn random_concurrent_edits_match_the_replica() {
+        use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+
+        let mut rng = StdRng::seed_from_u64(0);
+        let first = Buffer::new("the quick brown fox\njumps over the lazy dog\n");
+        let mut buffers: Vec<_> = (0..4).map(|_| first.fork()).collect();
+        let mut inboxes = vec![Vec::new(); buffers.len()];
+
+        for _ in 0..400 {
+            let i = rng.random_range(0..buffers.len());
+            if rng.random_bool(0.5) {
+                let len = buffers[i].text.len_chars();
+                let from = rng.random_range(0..=len);
+                let to = (from + rng.random_range(0..3)).min(len);
+                let mut changes = vec![(from, to, Some("👋a".into()))];
+                if to < len && rng.random_bool(0.3) {
+                    changes.push((len, len, Some("\n".into())));
+                }
+                let update = buffers[i].edit(changes);
+                for (j, inbox) in inboxes.iter_mut().enumerate() {
+                    if j != i {
+                        inbox.push(update.clone());
+                    }
+                }
+            } else {
+                inboxes[i].shuffle(&mut rng);
+                let count = rng.random_range(0..=inboxes[i].len());
+                for update in inboxes[i].drain(..count) {
+                    buffers[i].receive(&update);
+                    assert_eq!(buffers[i].text, buffers[i].replica.text());
+                }
+            }
+        }
+
+        for (buffer, inbox) in buffers.iter_mut().zip(inboxes) {
+            for update in inbox {
+                buffer.receive(&update);
+            }
+            assert_eq!(buffer.text, buffer.replica.text());
+        }
+        assert!(buffers.iter().all(|buffer| buffer.text == buffers[0].text));
+    }
+
     #[test]
     fn early_update_waits_for_dependencies() {
         let mut local = Buffer::new("");
