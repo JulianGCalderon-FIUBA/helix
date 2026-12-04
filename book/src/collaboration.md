@@ -1,52 +1,46 @@
 ## Collaborative editing
 
-> ⚠️ This is an alpha. Expect bugs, and keep a copy of anything important.
-
-You can edit the same buffers with other people, each in your own Helix.
+You can edit the same buffers with other people.
 There's no server, editors connect to each other directly.
-
-### Getting started
-
-To start a session, open a file, press `Space m n` and send the ticket to the
-others. Then press `Space m s` to share the buffer.
-
-To join, copy the ticket and press `Space m j`, or run
-`:session-join <ticket>`. Then press `Space m f` to open a shared buffer.
 
 ### Usage
 
-Anyone in the session can share a buffer with `Space m s`. It stays shared
-until its owner closes it, runs `Space m u` or leaves.
+To start a session, you need to create a ticket: `Space m n` or `:session-new`
 
-Remote buffers are named `owner:path`. Only the owner's copy is a file, but
-you can save your own with `:write <path>`.
+To join a session, copy the ticket to your clipboard, and then: `Space m j`
+or `:session-join`.
 
-Each peer's selection has its own colour. `Space m p` jumps to a peer's
-cursor.
+There is no main peer in a session: everyone is equal. Local buffers are
+unshared by default, but anyone can share a buffer with `Space m s` or
+`:session-share`. It stays shared until the owner unshares it, closes it or leaves.
 
-`Space m i` shows the session status, and `Space m q` leaves it.
+You can navigate shared buffers using the shared buffer picker: `Space m f`.
 
-To change the name others see:
+You can see connected peers using the peer picker: `Space m p`. Selecting a peer
+jumps to it.
 
-```toml
-[editor.p2p]
-name = "ada"
-```
+Remote buffers (not owned) are kept in memory, but you can save a local copy
+with `:write <path>`.
+
+### Configuration
+
+The feature can be configured in the `[editor.p2p]` section:
+
+| Key      | Description                                    | Default   |
+| ---      | ---                                            | ---       |
+| `enable` | Enable collaborative editing. Needs a restart  | `true`    |
+| `name`   | Name that peers see                            | Random ID |
 
 ### Privacy
 
-Anyone with the ticket can join and open every shared buffer, so only send it
-to people you trust.
+Anyone with the ticket can join and open every shared buffer, so only send it to
+people you trust. All connections go through iroh and are encrypted end-to-end.
 
-Connections use [iroh](https://www.iroh.computer/) and are encrypted end to
-end. If two editors can't connect directly, they go through one of iroh's
-public relays, which can't read the traffic.
+### Links
 
-### Limitations
+See [issues](https://github.com/JulianGCalderon-FIUBA/helix/issues) for known
+bugs or planned features. Please report any bug you find.
 
-- Undo also undoes other people's edits.
-- Remote buffers don't get a language server.
-- If you lose your connection, you have to join again.
-
-See the [issues](https://github.com/JulianGCalderon-FIUBA/helix/issues) for
-known bugs.
+The design is still bound to change, so
+[discussions](https://github.com/JulianGCalderon-FIUBA/helix/discussions) are
+welcome!

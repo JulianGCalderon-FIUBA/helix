@@ -17,9 +17,9 @@
 </div>
 
 > [!WARNING]
-> This fork adds real-time collaborative editing to Helix. It's an alpha, and
-> not an official Helix feature. See
-> [Collaborative editing](./book/src/collaboration.md) to try it.
+> This fork adds real-time collaborative editing to Helix.
+> It's an alpha, so expect bugs.
+> See [collaborative editing](./book/src/collaboration.md).
 
 ![Screenshot](./screenshot.png)
 
