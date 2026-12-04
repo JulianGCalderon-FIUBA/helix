@@ -341,7 +341,14 @@ impl Editor {
         let status = format!("opening {} from {}", meta.label(), session.name(meta.owner));
         let path = meta.path.clone();
 
-        let doc_id = self.new_file(action);
+        // Empty rather than a scratch buffer's newline, until the snapshot arrives.
+        let doc = Document::from(
+            Rope::new(),
+            None,
+            self.config.clone(),
+            self.syn_loader.clone(),
+        );
+        let doc_id = self.new_file_from_document(action, doc);
         let loader = self.syn_loader.load();
         let doc = doc_mut!(self, &doc_id);
         doc.shared = Some(id);
@@ -407,7 +414,11 @@ impl Editor {
                 let doc = doc_mut!(self, &doc_id);
 
                 // Keeps selections where the text didn't change.
-                let transaction = compare_ropes(doc.text(), &Rope::from(text));
+                let mut transaction = compare_ropes(doc.text(), &Rope::from(text));
+                // A cursor in an empty buffer would follow the insertion to its end.
+                if doc.text().len_chars() == 0 {
+                    transaction = transaction.with_selection(Selection::point(0));
+                }
 
                 // So that the hook doesn't send the remote edit back out as a local one.
                 doc.shared = None;
