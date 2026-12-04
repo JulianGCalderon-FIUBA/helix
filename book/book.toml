@@ -4,11 +4,10 @@ language = "en"
 src = "src"
 
 [output.html]
-cname = "docs.helix-editor.com"
 default-theme = "colibri"
 preferred-dark-theme = "colibri"
-git-repository-url = "https://github.com/helix-editor/helix"
-edit-url-template = "https://github.com/helix-editor/helix/edit/master/book/{path}"
+git-repository-url = "https://github.com/JulianGCalderon-FIUBA/helix"
+edit-url-template = "https://github.com/JulianGCalderon-FIUBA/helix/edit/master/book/{path}"
 additional-css = ["custom.css"]
 additional-js = ["ts-query.js", "version.js"]
 
