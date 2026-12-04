@@ -357,7 +357,12 @@ impl Peer {
 
     async fn idle(&mut self, duration: Duration) {
         let deadline = Instant::now() + duration;
-        while timeout_at(deadline, self.handle_event()).await.is_ok() {}
+        // A ready event wins over the timeout, so a busy peer would never stop.
+        while Instant::now() < deadline {
+            if timeout_at(deadline, self.handle_event()).await.is_err() {
+                break;
+            }
+        }
     }
 
     /// Handles what hx's event loop would, short of input and rendering.
