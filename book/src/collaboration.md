@@ -1,64 +1,32 @@
 ## Collaborative editing
 
-> ⚠️ Collaborative editing is an alpha. Expect bugs, and keep your own copy of
-> anything important.
+> ⚠️ This is an alpha. Expect bugs, and keep a copy of anything important.
 
-Several people can edit the same buffers in real time, each in their own
-Helix. There is no server: editors connect to each other directly, or through
-a public relay when they can't.
+You can edit the same buffers with other people, each in your own Helix.
+There's no server, editors connect to each other directly.
 
-- [Quick start](#quick-start)
-- [Sessions](#sessions)
-- [Sharing buffers](#sharing-buffers)
-- [Peers](#peers)
-- [Configuration](#configuration)
-- [Privacy](#privacy)
-- [Limitations](#limitations)
+### Getting started
 
-### Quick start
+To start a session, open a file, press `Space m n` and send the ticket to the
+others. Then press `Space m s` to share the buffer.
 
-One person starts a session and shares a buffer:
+To join, copy the ticket and press `Space m j`, or run
+`:session-join <ticket>`. Then press `Space m f` to open a shared buffer.
 
-1. Open a file and press `Space m n`. The session ticket is yanked to the
-   clipboard.
-2. Send the ticket to the others.
-3. Press `Space m s` to share the buffer.
+### Usage
 
-Everyone else joins and opens it:
+Anyone in the session can share a buffer with `Space m s`. It stays shared
+until its owner closes it, runs `Space m u` or leaves.
 
-1. Copy the ticket and press `Space m j`, or run `:session-join <ticket>`.
-2. Press `Space m f` and pick the buffer.
+Remote buffers are named `owner:path`. Only the owner's copy is a file, but
+you can save your own with `:write <path>`.
 
-### Sessions
+Each peer's selection has its own colour. `Space m p` jumps to a peer's
+cursor.
 
-A session is a group of editors that see each other's shared buffers. Anyone
-in a session can hand out its ticket with `Space m n`, and anyone who has the
-ticket can join.
+`Space m i` shows the session status, and `Space m q` leaves it.
 
-`Space m i` shows how many peers and buffers the session has. `Space m q` leaves
-it.
-
-### Sharing buffers
-
-`Space m s` shares the focused buffer. You are its owner: it stays shared
-until you close it, run `Space m u`, or leave the session.
-
-`Space m f` lists every buffer in the session. Opening one fetches its text
-from its owner, and from then on every edit reaches everyone who has it open.
-Remote buffers are named `owner:path`, where the path is relative to the
-owner's workspace.
-
-Only the owner's buffer is backed by a file. Others can save a copy with
-`:write <path>`.
-
-### Peers
-
-Each peer's selections are drawn in their own colour. `Space m p` lists the
-peers and the buffer each one is in. Picking one jumps to their cursor.
-
-### Configuration
-
-Peers see you by the name in [`[editor.p2p]`](./editor.md#editorp2p-section):
+To change the name others see:
 
 ```toml
 [editor.p2p]
@@ -67,19 +35,18 @@ name = "ada"
 
 ### Privacy
 
-Editors talk over [iroh](https://www.iroh.computer/) connections, which are
-encrypted end to end. When two editors can't reach each other directly, their
-traffic goes through a public relay run by iroh, which can't read it. Nothing
-is stored outside the editors.
+Anyone with the ticket can join and open every shared buffer, so only send it
+to people you trust.
 
-The ticket is the only key to a session: anyone with it can join and open
-every shared buffer.
+Connections use [iroh](https://www.iroh.computer/) and are encrypted end to
+end. If two editors can't connect directly, they go through one of iroh's
+public relays, which can't read the traffic.
 
 ### Limitations
 
 - Undo also undoes other people's edits.
-- Remote buffers get syntax highlighting, but no language server.
-- Peers who lose their connection must join again.
+- Remote buffers don't get a language server.
+- If you lose your connection, you have to join again.
 
-Known bugs are tracked in the
-[issues](https://github.com/JulianGCalderon-FIUBA/helix/issues).
+See the [issues](https://github.com/JulianGCalderon-FIUBA/helix/issues) for
+known bugs.
