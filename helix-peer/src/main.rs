@@ -30,6 +30,7 @@ FLAGS:
     --duration <secs>   Time spent acting (default: 60)
     --quiet <secs>      Time for edits to settle afterwards (default: 10)
     --report <path>     Where to write the report (default: stdout)
+    --log <path>        Where to write the log
 ";
 
 struct Args {
@@ -44,6 +45,7 @@ struct Args {
     duration: u64,
     quiet: u64,
     report: Option<PathBuf>,
+    log: Option<PathBuf>,
 }
 
 impl Args {
@@ -61,6 +63,7 @@ impl Args {
             duration: 60,
             quiet: 10,
             report: None,
+            log: None,
         };
         let mut argv = std::env::args();
         argv.next();
@@ -82,6 +85,7 @@ impl Args {
                 "--duration" => args.duration = value()?.parse()?,
                 "--quiet" => args.quiet = value()?.parse()?,
                 "--report" => args.report = Some(value()?.into()),
+                "--log" => args.log = Some(value()?.into()),
                 _ => anyhow::bail!("unexpected argument {arg}"),
             }
         }
@@ -99,6 +103,9 @@ async fn main() -> Result<()> {
     if args.display_help {
         print!("{HELP}");
         return Ok(());
+    }
+    if let Some(path) = &args.log {
+        helix_term::logging::init_file(log::LevelFilter::Debug, path)?;
     }
 
     let mut config = editor::Config::default();

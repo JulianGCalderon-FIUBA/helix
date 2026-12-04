@@ -159,8 +159,10 @@ impl Peer {
         let end = Instant::now() + duration;
         while Instant::now() < end {
             let intent = driver.next(&self.observe());
+            log::debug!("{intent:?}");
             self.intents += 1;
             if let Ok(Err(err)) = timeout_at(end, self.perform(intent)).await {
+                log::warn!("{err:#}");
                 *self.errors.entry(format!("{err:#}")).or_default() += 1;
             }
         }
@@ -228,6 +230,7 @@ impl Peer {
                 println!("{ticket}");
             }
             Intent::Join(ticket) => {
+                let start = Instant::now();
                 let joined = self.editor.join_session(&ticket)?;
                 let result = timeout(JOIN_TIMEOUT, joined)
                     .await
@@ -237,6 +240,7 @@ impl Peer {
                     self.editor.leave_session()?;
                 }
                 result?;
+                log::info!("joined in {:?}", start.elapsed());
             }
             Intent::Leave => self.editor.leave_session()?,
             Intent::Create { path, text } => {

@@ -2515,6 +2515,7 @@ dependencies = [
  "helix-p2p",
  "helix-term",
  "helix-view",
+ "log",
  "rand 0.9.5",
  "serde",
  "serde_json",
