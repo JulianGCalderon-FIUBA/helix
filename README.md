@@ -18,36 +18,8 @@
 
 > [!WARNING]
 > This fork adds real-time collaborative editing to Helix. It's an alpha, and
-> not an official Helix feature.
-
-# Collaborative editing
-
-Edit the same buffers with other people, each in your own Helix. There's no
-server: editors connect peer to peer with [iroh](https://www.iroh.computer/),
-and edits are merged with the [Loro](https://loro.dev/) CRDT.
-
-## Try it
-
-Download the [latest release](https://github.com/JulianGCalderon-FIUBA/helix/releases/latest)
-(Linux only) and run `./hx` from the extracted folder, or build it:
-
-```sh
-git clone https://github.com/JulianGCalderon-FIUBA/helix
-cd helix
-cargo run --release
-```
-
-This won't replace the Helix you already have.
-
-To start a session, open a file, press `Space m n` and send the ticket to the
-others. Then press `Space m s` to share the buffer.
-
-To join, copy the ticket and press `Space m j`. Then press `Space m f` to open
-the buffer.
-
-See the [docs](./book/src/collaboration.md) for more. Feedback is welcome!
-
-# Helix
+> not an official Helix feature. See
+> [Collaborative editing](./book/src/collaboration.md) to try it.
 
 ![Screenshot](./screenshot.png)
 
