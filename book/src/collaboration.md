@@ -1,9 +1,9 @@
-## Collaborative editing
+# Collaborative editing
 
 You can edit the same buffers with other people.
 There's no server, editors connect to each other directly.
 
-### Usage
+## Usage
 
 To start a session, you need to create a ticket: `Space m n` or `:session-new`
 
@@ -22,7 +22,7 @@ jumps to it.
 Remote buffers (not owned) are kept in memory, but you can save a local copy
 with `:write <path>`.
 
-### Configuration
+## Configuration
 
 The feature can be configured in the `[editor.p2p]` section:
 
@@ -31,12 +31,12 @@ The feature can be configured in the `[editor.p2p]` section:
 | `enable` | Enable collaborative editing. Needs a restart  | `true`    |
 | `name`   | Name that peers see                            | Random ID |
 
-### Privacy
+## Privacy
 
 Anyone with the ticket can join and open every shared buffer, so only send it to
 people you trust. All connections go through iroh and are encrypted end-to-end.
 
-### Links
+## Links
 
 See [issues](https://github.com/JulianGCalderon-FIUBA/helix/issues) for known
 bugs or planned features. Please report any bug you find.
