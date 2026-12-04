@@ -94,6 +94,9 @@ pub trait Driver {
 #[derive(Serialize)]
 pub struct Report {
     name: Option<String>,
+    in_session: bool,
+    /// The intent the end of the run cut off, such as a join still waiting.
+    interrupted: Option<String>,
     intents: usize,
     errors: BTreeMap<String, usize>,
     docs: Vec<DocReport>,
@@ -113,6 +116,7 @@ pub struct Peer {
     jobs: Jobs,
     typing: Duration,
     intents: usize,
+    interrupted: Option<String>,
     errors: BTreeMap<String, usize>,
 }
 
@@ -150,6 +154,7 @@ impl Peer {
             jobs,
             typing,
             intents: 0,
+            interrupted: None,
             errors: BTreeMap::new(),
         }
     }
@@ -161,9 +166,15 @@ impl Peer {
             let intent = driver.next(&self.observe());
             log::debug!("{intent:?}");
             self.intents += 1;
-            if let Ok(Err(err)) = timeout_at(end, self.perform(intent)).await {
-                log::warn!("{err:#}");
-                *self.errors.entry(format!("{err:#}")).or_default() += 1;
+            let debug = format!("{intent:?}");
+            match timeout_at(end, self.perform(intent)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => {
+                    log::warn!("{err:#}");
+                    *self.errors.entry(format!("{err:#}")).or_default() += 1;
+                }
+                // Just the variant, without a ticket or text.
+                Err(_) => self.interrupted = debug.split(['(', ' ']).next().map(Into::into),
             }
         }
         self.idle(quiet).await;
@@ -217,6 +228,8 @@ impl Peer {
             .collect();
         Report {
             name: self.editor.config().p2p.name.clone(),
+            in_session: session.is_some(),
+            interrupted: self.interrupted.clone(),
             intents: self.intents,
             errors: self.errors.clone(),
             docs,
@@ -455,5 +468,7 @@ mod tests {
         let report = peer.report();
         assert_eq!(report.errors["p2p is disabled"], 1);
         assert_eq!(report.errors["not found"], 2);
+        assert_eq!(report.interrupted.as_deref(), Some("Wait"));
+        assert!(!report.in_session);
     }
 }
