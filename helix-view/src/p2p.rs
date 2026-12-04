@@ -433,13 +433,12 @@ impl Editor {
                     self.move_to_peer(peer);
                 }
             }
-            Event::Unshared { id, reason } => {
-                let Some(doc) = self.documents_mut().find(|doc| doc.shared == Some(id)) else {
+            Event::Unshared { meta, reason } => {
+                let Some(doc) = self.documents_mut().find(|doc| doc.shared == Some(meta.id)) else {
                     return;
                 };
                 doc.shared = None;
-                let name = doc.display_name().into_owned();
-                self.set_status(format!("stopped syncing {name}: {reason}"));
+                self.set_status(format!("stopped syncing {}: {reason}", meta.label()));
             }
             Event::Joined { name } => self.set_status(format!("{name} joined")),
             Event::Left { name } => self.set_status(format!("{name} left")),

@@ -79,7 +79,7 @@ impl Peer {
                 Event::Reset { id, text } => {
                     self.buffers.insert(id, Rope::from(text));
                 }
-                Event::Unshared { id, reason } => self.unshared.push((id, reason)),
+                Event::Unshared { meta, reason } => self.unshared.push((meta.id, reason)),
                 Event::Joined { .. } | Event::Left { .. } => {}
             }
         }
