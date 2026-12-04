@@ -341,7 +341,6 @@ impl Editor {
         let status = format!("opening {} from {}", meta.label(), session.name(meta.owner));
         let path = meta.path.clone();
 
-        // Empty rather than a scratch buffer's newline, until the snapshot arrives.
         let doc = Document::from(
             Rope::new(),
             None,
