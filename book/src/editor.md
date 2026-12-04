@@ -572,7 +572,7 @@ trusted = ["~/src/github.com/me/*"]
 
 Options for [collaborative editing](./collaboration.md).
 
-| Key      | Description                                              | Default            |
-| ---      | ---                                                      | ---                |
-| `enable` | Enable collaborative editing. Only read at startup       | `true`             |
-| `name`   | Name that peers see. Read when starting or joining       | A short random ID  |
+| Key      | Description                                    | Default   |
+| ---      | ---                                            | ---       |
+| `enable` | Enable collaborative editing. Needs a restart  | `true`    |
+| `name`   | Name that peers see                            | Random ID |
