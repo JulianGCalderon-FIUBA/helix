@@ -182,10 +182,10 @@
 
                 <div id="mdbook-content" class="content">
                     <main>
-                        <h2 id="collaborative-editing"><a class="header" href="#collaborative-editing">Collaborative editing</a></h2>
+                        <h1 id="collaborative-editing"><a class="header" href="#collaborative-editing">Collaborative editing</a></h1>
 <p>You can edit the same buffers with other people.
 There’s no server, editors connect to each other directly.</p>
-<h3 id="usage"><a class="header" href="#usage">Usage</a></h3>
+<h2 id="usage"><a class="header" href="#usage">Usage</a></h2>
 <p>To start a session, you need to create a ticket: <code>Space m n</code> or <code>:session-new</code></p>
 <p>To join a session, copy the ticket to your clipboard, and then: <code>Space m j</code>
 or <code>:session-join</code>.</p>
@@ -197,7 +197,7 @@ unshared by default, but anyone can share a buffer with <code>Space m s</code> o
 jumps to it.</p>
 <p>Remote buffers (not owned) are kept in memory, but you can save a local copy
 with <code>:write &lt;path&gt;</code>.</p>
-<h3 id="configuration"><a class="header" href="#configuration">Configuration</a></h3>
+<h2 id="configuration"><a class="header" href="#configuration">Configuration</a></h2>
 <p>The feature can be configured in the <code>[editor.p2p]</code> section:</p>
 <div class="table-wrapper">
 <table>
@@ -210,10 +210,10 @@ with <code>:write &lt;path&gt;</code>.</p>
 </tbody>
 </table>
 </div>
-<h3 id="privacy"><a class="header" href="#privacy">Privacy</a></h3>
+<h2 id="privacy"><a class="header" href="#privacy">Privacy</a></h2>
 <p>Anyone with the ticket can join and open every shared buffer, so only send it to
 people you trust. All connections go through iroh and are encrypted end-to-end.</p>
-<h3 id="links"><a class="header" href="#links">Links</a></h3>
+<h2 id="links"><a class="header" href="#links">Links</a></h2>
 <p>See <a href="https://github.com/JulianGCalderon-FIUBA/helix/issues">issues</a> for known
 bugs or planned features. Please report any bug you find.</p>
 <p>The design is still bound to change, so
