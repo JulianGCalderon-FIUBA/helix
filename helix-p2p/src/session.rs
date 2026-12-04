@@ -64,7 +64,7 @@ impl SharedMeta {
 pub enum Event {
     Changes { id: SharedId, changes: Vec<Change> },
     Reset { id: SharedId, text: String },
-    Unshared { id: SharedId, reason: String },
+    Unshared { meta: SharedMeta, reason: String },
     Joined { name: String },
     Left { name: String },
 }
@@ -208,9 +208,9 @@ impl Session {
             Channel::Topic(topic) if topic == self.topic => {}
             Channel::Topic(topic) => {
                 let id = SharedId::from(topic);
-                if self.unsync(id) {
+                if let Some(meta) = self.unsync(id) {
                     self.events.push_back(Event::Unshared {
-                        id,
+                        meta,
                         reason: "lost connection".to_string(),
                     });
                 }
@@ -222,10 +222,10 @@ impl Session {
                     .map(|(_, (_, id))| id)
                     .collect();
                 for id in lost {
-                    if self.unsync(id) {
+                    if let Some(meta) = self.unsync(id) {
                         self.transmits.push_back(Transmit::Unsubscribe(id.topic()));
                         self.events.push_back(Event::Unshared {
-                            id,
+                            meta,
                             reason: "lost connection to owner".to_string(),
                         });
                     }
@@ -309,13 +309,14 @@ impl Session {
                 }
             }
             GossipMessage::Unshare { id } => {
+                let unsynced = self.unsync(id);
                 if let Some(meta) = self.documents.remove(&id) {
                     log::info!("{} unshared {}", meta.owner.fmt_short(), id.fmt_short());
                 }
-                if self.unsync(id) {
+                if let Some(meta) = unsynced {
                     self.transmits.push_back(Transmit::Unsubscribe(id.topic()));
                     self.events.push_back(Event::Unshared {
-                        id,
+                        meta,
                         reason: "owner unshared".to_string(),
                     });
                 }
@@ -360,10 +361,10 @@ impl Session {
                             peer.fmt_short(),
                             id.fmt_short()
                         );
-                        if self.unsync(id) {
+                        if let Some(meta) = self.unsync(id) {
                             self.transmits.push_back(Transmit::Unsubscribe(id.topic()));
                             self.events.push_back(Event::Unshared {
-                                id,
+                                meta,
                                 reason: "owner refused snapshot".to_string(),
                             });
                         }
@@ -412,13 +413,14 @@ impl Session {
         self.events.push_back(Event::Reset { id, text });
     }
 
-    fn unsync(&mut self, id: SharedId) -> bool {
+    fn unsync(&mut self, id: SharedId) -> Option<SharedMeta> {
+        let meta = self.documents.get(&id).cloned();
         if self.owns(id) {
             log::info!("unsharing {}", id.fmt_short());
             self.documents.remove(&id);
             self.send(Channel::Topic(self.topic), &GossipMessage::Unshare { id });
         }
-        self.replicas.remove(&id).is_some()
+        self.replicas.remove(&id).and(meta)
     }
 
     fn hello(&mut self) {
