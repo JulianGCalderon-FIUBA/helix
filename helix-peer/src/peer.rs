@@ -31,8 +31,8 @@ pub enum Intent {
     Join(String),
     Leave,
     Create { path: PathBuf, text: String },
-    Share(DocumentId),
-    Unshare(DocumentId),
+    Share,
+    Unshare,
     Open(SharedId),
     Close(DocumentId),
     Focus(DocumentId),
@@ -218,8 +218,8 @@ impl Peer {
                 let len = doc.text().len_chars();
                 self.change(0, len, Some(&text), Selection::point(0));
             }
-            Intent::Share(id) => drop(self.editor.share_document(id)?),
-            Intent::Unshare(id) => self.editor.unshare_document(id)?,
+            Intent::Share => drop(self.editor.share_document(doc!(self.editor).id())?),
+            Intent::Unshare => self.editor.unshare_document(doc!(self.editor).id())?,
             Intent::Open(id) => self.editor.open_shared_document(id, Action::Replace)?,
             Intent::Close(id) => self
                 .editor
