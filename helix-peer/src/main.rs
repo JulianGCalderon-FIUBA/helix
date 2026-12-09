@@ -65,6 +65,9 @@ fn init_log(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The pause between typed characters, about a fast typist's.
+const TYPING: Duration = Duration::from_millis(50);
+
 const HELP: &str = "\
 USAGE:
     hx-peer [FLAGS]
@@ -78,7 +81,6 @@ FLAGS:
     --seed <n>          Seed for the random actions (default: time)
     --docs <n>          Documents to share when hosting (default: 1)
     --interval <ms>     Average pause between actions (default: 500)
-    --typing <ms>       Pause between typed characters (default: 50)
     --churn <p>         Chance an action joins, leaves, shares or closes (default: 0)
     --duration <secs>   Time spent acting (default: 60)
     --quiet <secs>      Time for edits to settle afterwards (default: 10)
@@ -93,7 +95,6 @@ struct Args {
     seed: u64,
     docs: usize,
     interval: u64,
-    typing: u64,
     churn: f64,
     duration: u64,
     quiet: u64,
@@ -111,7 +112,6 @@ impl Args {
             seed: now.as_millis() as u64,
             docs: 1,
             interval: 500,
-            typing: 50,
             churn: 0.0,
             duration: 60,
             quiet: 10,
@@ -133,7 +133,6 @@ impl Args {
                 "--seed" => args.seed = value()?.parse()?,
                 "--docs" => args.docs = value()?.parse()?,
                 "--interval" => args.interval = value()?.parse()?,
-                "--typing" => args.typing = value()?.parse()?,
                 "--churn" => args.churn = value()?.parse()?,
                 "--duration" => args.duration = value()?.parse()?,
                 "--quiet" => args.quiet = value()?.parse()?,
@@ -163,7 +162,7 @@ async fn main() -> Result<()> {
 
     let mut config = editor::Config::default();
     config.p2p.name = args.name;
-    let mut peer = Peer::new(config, Duration::from_millis(args.typing));
+    let mut peer = Peer::new(config, TYPING);
     let mut driver = Random::new(
         args.seed,
         args.ticket,

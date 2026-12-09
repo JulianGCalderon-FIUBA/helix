@@ -9,7 +9,7 @@ use std::time::Duration;
 use helix_view::DocumentId;
 use rand::{rngs::StdRng, seq::IndexedRandom, Rng, SeedableRng};
 
-use crate::peer::{Driver, Intent, Observation, Side};
+use crate::peer::{Driver, Intent, Observation};
 
 const WORDS: &[&str] = &[
     "the", "peer", "edits", "a", "shared", "buffer", "while", "others", "type", "fn", "let", "x",
@@ -115,17 +115,16 @@ impl Random {
             };
         };
 
+        let len = focus.text.len_chars();
         match self.rng.random_range(0..100) {
-            0..40 => Intent::Type(self.words(4)),
-            40..60 => self.select(&focus.text.to_string()),
-            60..75 => Intent::Delete,
-            75..85 => Intent::Replace(self.words(3)),
-            85..92 => Intent::Paste(format!("{}\n", self.words(8))),
-            92..97 => Intent::Collapse(if self.rng.random() {
-                Side::Start
-            } else {
-                Side::End
-            }),
+            0..45 => Intent::Type(self.words(4)),
+            45..70 if len > 0 => {
+                let from = self.rng.random_range(0..len);
+                let to = (from + self.rng.random_range(1..=10)).min(len);
+                Intent::Select { from, to }
+            }
+            45..85 => Intent::Delete,
+            85..95 => Intent::Paste(format!("{}\n", self.words(8))),
             _ => Intent::Undo,
         }
     }
@@ -136,23 +135,6 @@ impl Random {
             path: format!("{:08x}.txt", self.rng.random::<u32>()).into(),
             text: format!("{}\n", self.words(8)),
         }
-    }
-
-    /// Selects a few characters somewhere in the text.
-    fn select(&mut self, text: &str) -> Intent {
-        let chars: Vec<char> = text.chars().collect();
-        if chars.is_empty() {
-            return Intent::Type(self.words(4));
-        }
-        let start = self.rng.random_range(0..chars.len());
-        let end = (start + self.rng.random_range(1..=10)).min(chars.len());
-        let find: String = chars[start..end].iter().collect();
-        let byte = chars[..start].iter().map(|c| c.len_utf8()).sum();
-        let nth = text
-            .match_indices(&find)
-            .take_while(|(i, _)| *i < byte)
-            .count();
-        Intent::Select { find, nth }
     }
 
     fn words(&mut self, max: usize) -> String {

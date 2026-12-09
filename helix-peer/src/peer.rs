@@ -25,35 +25,32 @@ use helix_view::{
     p2p, theme, DocumentId, Editor,
 };
 use serde::Serialize;
-use tokio::time::{timeout, timeout_at, Instant};
-
-const JOIN_TIMEOUT: Duration = Duration::from_secs(30);
+use tokio::time::{timeout_at, Instant};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Intent {
     Host,
     Join(String),
     Leave,
-    Create { path: PathBuf, text: String },
+    Create {
+        path: PathBuf,
+        text: String,
+    },
     Share(DocumentId),
     Unshare(DocumentId),
     Open(SharedId),
     Close(DocumentId),
     Focus(DocumentId),
-    Select { find: String, nth: usize },
-    Collapse(Side),
+    /// Selects the characters from `from` to `to` in the focused buffer.
+    Select {
+        from: usize,
+        to: usize,
+    },
     Type(String),
-    Replace(String),
     Delete,
     Paste(String),
     Undo,
     Wait(Duration),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Side {
-    Start,
-    End,
 }
 
 /// What a driver sees before choosing the next intent.
@@ -95,9 +92,6 @@ pub trait Driver {
 pub struct Report {
     name: Option<String>,
     in_session: bool,
-    /// The intent the end of the run cut off, such as a join still waiting.
-    interrupted: Option<String>,
-    intents: usize,
     errors: BTreeMap<String, usize>,
     docs: Vec<DocReport>,
 }
@@ -105,7 +99,6 @@ pub struct Report {
 #[derive(Serialize)]
 struct DocReport {
     id: String,
-    chars: usize,
     hash: String,
     matches_replica: bool,
 }
@@ -115,8 +108,6 @@ pub struct Peer {
     compositor: Compositor,
     jobs: Jobs,
     typing: Duration,
-    intents: usize,
-    interrupted: Option<String>,
     errors: BTreeMap<String, usize>,
 }
 
@@ -153,8 +144,6 @@ impl Peer {
             compositor: Compositor::new(area),
             jobs,
             typing,
-            intents: 0,
-            interrupted: None,
             errors: BTreeMap::new(),
         }
     }
@@ -165,16 +154,9 @@ impl Peer {
         while Instant::now() < end {
             let intent = driver.next(&self.observe());
             log::debug!("{intent:?}");
-            self.intents += 1;
-            let debug = format!("{intent:?}");
-            match timeout_at(end, self.perform(intent)).await {
-                Ok(Ok(())) => {}
-                Ok(Err(err)) => {
-                    log::warn!("{err:#}");
-                    *self.errors.entry(format!("{err:#}")).or_default() += 1;
-                }
-                // Just the variant, without a ticket or text.
-                Err(_) => self.interrupted = debug.split(['(', ' ']).next().map(Into::into),
+            if let Ok(Err(err)) = timeout_at(end, self.perform(intent)).await {
+                log::warn!("{err:#}");
+                *self.errors.entry(format!("{err:#}")).or_default() += 1;
             }
         }
         self.idle(quiet).await;
@@ -220,7 +202,6 @@ impl Peer {
                 text.hash(&mut hasher);
                 Some(DocReport {
                     id: id.topic().to_string(),
-                    chars: doc.text().len_chars(),
                     hash: format!("{:016x}", hasher.finish()),
                     matches_replica: replica.as_ref() == Some(&text),
                 })
@@ -229,8 +210,6 @@ impl Peer {
         Report {
             name: self.editor.config().p2p.name.clone(),
             in_session: session.is_some(),
-            interrupted: self.interrupted.clone(),
-            intents: self.intents,
             errors: self.errors.clone(),
             docs,
         }
@@ -242,19 +221,7 @@ impl Peer {
                 let ticket = self.editor.session_ticket()?.await;
                 println!("{ticket}");
             }
-            Intent::Join(ticket) => {
-                let start = Instant::now();
-                let joined = self.editor.join_session(&ticket)?;
-                let result = timeout(JOIN_TIMEOUT, joined)
-                    .await
-                    .context("timed out joining")
-                    .and_then(|joined| joined);
-                if result.is_err() {
-                    self.editor.leave_session()?;
-                }
-                result?;
-                log::info!("joined in {:?}", start.elapsed());
-            }
+            Intent::Join(ticket) => self.editor.join_session(&ticket)?.await?,
             Intent::Leave => self.editor.leave_session()?,
             Intent::Create { path, text } => {
                 self.editor.new_file(Action::Replace);
@@ -263,9 +230,7 @@ impl Peer {
                 let len = doc.text().len_chars();
                 self.change(0, len, Some(&text), Selection::point(0));
             }
-            Intent::Share(id) => {
-                self.editor.share_document(id)?;
-            }
+            Intent::Share(id) => drop(self.editor.share_document(id)?),
             Intent::Unshare(id) => self.editor.unshare_document(id)?,
             Intent::Open(id) => self.editor.open_shared_document(id, Action::Replace)?,
             Intent::Close(id) => self
@@ -276,34 +241,12 @@ impl Peer {
                 self.editor.document(id).context("no such buffer")?;
                 self.editor.switch(id, Action::Replace);
             }
-            Intent::Select { find, nth } => {
+            Intent::Select { from, to } => {
                 let (view, doc) = current!(self.editor);
-                let text = doc.text().to_string();
-                let (start, _) = text.match_indices(&find).nth(nth).context("not found")?;
-                let start = doc.text().byte_to_char(start);
-                let end = start + find.chars().count();
-                doc.set_selection(view.id, Selection::single(start, end));
-            }
-            Intent::Collapse(side) => {
-                let (view, doc) = current!(self.editor);
-                let range = doc.selection(view.id).primary();
-                let pos = match side {
-                    Side::Start => range.from(),
-                    Side::End => range.cursor(doc.text().slice(..)),
-                };
-                doc.set_selection(view.id, Selection::point(pos));
+                ensure!(from < to && to <= doc.text().len_chars(), "out of bounds");
+                doc.set_selection(view.id, Selection::single(from, to));
             }
             Intent::Type(text) => self.type_out(&text).await,
-            Intent::Replace(text) => {
-                let range = self.selection();
-                self.change(
-                    range.from(),
-                    range.to(),
-                    None,
-                    Selection::point(range.from()),
-                );
-                self.type_out(&text).await;
-            }
             Intent::Delete => {
                 let range = self.selection();
                 self.change(
@@ -428,17 +371,10 @@ mod tests {
                 path: "a.txt".into(),
                 text: "hello world".into(),
             },
-            Intent::Select {
-                find: "world".into(),
-                nth: 0,
-            },
-            Intent::Replace("there".into()),
-            Intent::Type("!".into()),
-            Intent::Select {
-                find: "l".into(),
-                nth: 1,
-            },
-            Intent::Collapse(Side::End),
+            Intent::Select { from: 6, to: 11 },
+            Intent::Delete,
+            Intent::Type("there!".into()),
+            Intent::Select { from: 3, to: 4 },
             Intent::Delete,
             Intent::Paste("L".into()),
         ];
@@ -463,17 +399,13 @@ mod tests {
         assert_eq!(obs.focus, b);
         assert_eq!(obs.docs.len(), 1);
 
-        let missing = Intent::Select {
-            find: "missing".into(),
-            nth: 0,
-        };
+        let missing = Intent::Select { from: 0, to: 100 };
         let mut script = Script(vec![Intent::Share(b), missing.clone(), missing]);
         peer.run(&mut script, Duration::from_millis(50), Duration::ZERO)
             .await;
         let report = peer.report();
         assert_eq!(report.errors["p2p is disabled"], 1);
-        assert_eq!(report.errors["not found"], 2);
-        assert_eq!(report.interrupted.as_deref(), Some("Wait"));
+        assert_eq!(report.errors["out of bounds"], 2);
         assert!(!report.in_session);
     }
 }
