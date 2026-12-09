@@ -1,6 +1,4 @@
-//! Runs a headless editor that joins a session and edits at random, then
-//! reports what its shared buffers ended up as, so runs across machines can be
-//! compared.
+//! A headless editor that joins a session and edits at random.
 
 mod peer;
 mod random;

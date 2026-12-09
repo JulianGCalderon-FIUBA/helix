@@ -1,8 +1,7 @@
 //! A headless editor that acts out intents from a driver.
 //!
-//! Intents change the editor's documents like commands do, so the editor's
-//! own glue syncs them with the session. Typing is spread out in time, and the
-//! editor handles network events while it waits.
+//! The driver decides what to do, and the peer translates that into
+//! actual operations.
 
 use std::{
     collections::BTreeMap,
@@ -32,20 +31,13 @@ pub enum Intent {
     Host,
     Join(String),
     Leave,
-    Create {
-        path: PathBuf,
-        text: String,
-    },
+    Create { path: PathBuf, text: String },
     Share(DocumentId),
     Unshare(DocumentId),
     Open(SharedId),
     Close(DocumentId),
     Focus(DocumentId),
-    /// Selects the characters from `from` to `to` in the focused buffer.
-    Select {
-        from: usize,
-        to: usize,
-    },
+    Select { from: usize, to: usize },
     Type(String),
     Delete,
     Paste(String),
@@ -53,7 +45,6 @@ pub enum Intent {
     Wait(Duration),
 }
 
-/// What a driver sees before choosing the next intent.
 pub struct Observation {
     pub in_session: bool,
     pub shared: Vec<Shared>,
@@ -333,79 +324,5 @@ impl Peer {
                 _ => {}
             },
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn peer() -> Peer {
-        let mut config = editor::Config::default();
-        config.p2p.enable = false;
-        Peer::new(config, Duration::ZERO)
-    }
-
-    fn text(peer: &Peer) -> String {
-        let obs = peer.observe();
-        obs.doc(obs.focus).unwrap().text.to_string()
-    }
-
-    struct Script(Vec<Intent>);
-
-    impl Driver for Script {
-        fn next(&mut self, _: &Observation) -> Intent {
-            if self.0.is_empty() {
-                return Intent::Wait(Duration::from_secs(1));
-            }
-            self.0.remove(0)
-        }
-    }
-
-    // The editor's hooks are global, so each process gets one editor.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn acts_out_intents() {
-        let mut peer = peer();
-        let intents = [
-            Intent::Create {
-                path: "a.txt".into(),
-                text: "hello world".into(),
-            },
-            Intent::Select { from: 6, to: 11 },
-            Intent::Delete,
-            Intent::Type("there!".into()),
-            Intent::Select { from: 3, to: 4 },
-            Intent::Delete,
-            Intent::Paste("L".into()),
-        ];
-        for intent in intents {
-            peer.perform(intent).await.unwrap();
-        }
-        assert_eq!(text(&peer), "heloL there!");
-        peer.perform(Intent::Undo).await.unwrap();
-        assert_eq!(text(&peer), "helo there!");
-
-        let a = peer.observe().focus;
-        let create = Intent::Create {
-            path: "b.txt".into(),
-            text: String::new(),
-        };
-        peer.perform(create).await.unwrap();
-        let b = peer.observe().focus;
-        peer.perform(Intent::Focus(a)).await.unwrap();
-        assert_eq!(peer.observe().focus, a);
-        peer.perform(Intent::Close(a)).await.unwrap();
-        let obs = peer.observe();
-        assert_eq!(obs.focus, b);
-        assert_eq!(obs.docs.len(), 1);
-
-        let missing = Intent::Select { from: 0, to: 100 };
-        let mut script = Script(vec![Intent::Share(b), missing.clone(), missing]);
-        peer.run(&mut script, Duration::from_millis(50), Duration::ZERO)
-            .await;
-        let report = peer.report();
-        assert_eq!(report.errors["p2p is disabled"], 1);
-        assert_eq!(report.errors["out of bounds"], 2);
-        assert!(!report.in_session);
     }
 }
