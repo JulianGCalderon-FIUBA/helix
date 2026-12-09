@@ -310,15 +310,23 @@ impl Peer {
                     self.editor.handle_p2p_event(event);
                     helix_event::request_redraw();
                 }
-                // hx shares where its cursor is when it renders.
-                EditorEvent::Redraw => {
-                    self.editor.needs_redraw = false;
-                    helix_event::start_frame();
-                    self.editor.sync_focus();
+                EditorEvent::Redraw => self.render(),
+                // A redraw requested before the idle timer fires only happens here.
+                EditorEvent::IdleTimer => {
+                    self.editor.clear_idle_timer();
+                    if self.editor.needs_redraw {
+                        self.render();
+                    }
                 }
-                EditorEvent::IdleTimer => self.editor.clear_idle_timer(),
                 _ => {}
             },
         }
+    }
+
+    /// hx shares where its cursor is when it renders.
+    fn render(&mut self) {
+        self.editor.needs_redraw = false;
+        helix_event::start_frame();
+        self.editor.sync_focus();
     }
 }
