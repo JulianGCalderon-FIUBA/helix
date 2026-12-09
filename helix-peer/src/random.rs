@@ -7,9 +7,15 @@ use rand::{rngs::StdRng, seq::IndexedRandom, Rng, SeedableRng};
 
 use crate::peer::{Intent, State};
 
+#[rustfmt::skip]
 const WORDS: &[&str] = &[
-    "the", "peer", "edits", "a", "shared", "buffer", "while", "others", "type", "fn", "let", "x",
-    "=", "{", "}", "(", ")", ";", "ñandú", "café", "日本", "🦀",
+    "the", "a", "peer", "edits", "shared", "buffer", "while", "others", "type", "quickly",
+    "cursor", "line", "session", "merge", "conflict", "again", "never", "always", "together",
+    "fn", "let", "mut", "if", "else", "match", "return", "struct", "impl", "for", "in", "x", "y",
+    "count", "=", "==", "=>", "->", "::", "+", "-", "*", "&&", "{", "}", "(", ")", "[", "]", ";",
+    ",", ".", "\"", "'", "//", "\t",
+    "ñandú", "café", "naïve", "Straße", "œuvre", "e\u{301}", "日本", "東京", "한국어", "Привет",
+    "مرحبا", "שלום", "🦀", "🎉", "👍🏽", "👩‍💻", "🇦🇷",
 ];
 
 pub struct Random {
