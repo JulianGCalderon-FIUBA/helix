@@ -1,7 +1,4 @@
-//! A headless editor that acts out intents from a driver.
-//!
-//! The driver decides what to do, and the peer translates that into
-//! actual operations.
+//! A headless editor that acts out intents.
 
 use std::{
     collections::BTreeMap,
@@ -26,6 +23,8 @@ use helix_view::{
 use serde::Serialize;
 use tokio::time::timeout;
 
+use crate::random::Random;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Intent {
     Host,
@@ -45,7 +44,7 @@ pub enum Intent {
     Wait(Duration),
 }
 
-pub struct Observation {
+pub struct State {
     pub in_session: bool,
     pub shared: Vec<Shared>,
     pub docs: Vec<Doc>,
@@ -63,7 +62,7 @@ pub struct Doc {
     pub text: Rope,
 }
 
-impl Observation {
+impl State {
     pub fn doc(&self, id: DocumentId) -> Option<&Doc> {
         self.docs.iter().find(|doc| doc.id == id)
     }
@@ -73,10 +72,6 @@ impl Observation {
             .iter()
             .any(|shared| shared.id == id && shared.owned)
     }
-}
-
-pub trait Driver {
-    fn next(&mut self, obs: &Observation) -> Intent;
 }
 
 #[derive(Serialize)]
@@ -140,10 +135,10 @@ impl Peer {
     }
 
     /// Acts until `duration` is up, then waits `quiet` for edits to settle.
-    pub async fn run(&mut self, driver: &mut impl Driver, duration: Duration, quiet: Duration) {
+    pub async fn run(&mut self, driver: &mut Random, duration: Duration, quiet: Duration) {
         let act = async {
             loop {
-                let intent = driver.next(&self.observe());
+                let intent = driver.next(&self.state());
                 log::info!("{intent:?}");
                 if let Err(err) = self.perform(intent).await {
                     log::warn!("{err:#}");
@@ -155,9 +150,9 @@ impl Peer {
         self.idle(quiet).await;
     }
 
-    pub fn observe(&self) -> Observation {
+    pub fn state(&self) -> State {
         let session = self.editor.session().ok();
-        Observation {
+        State {
             in_session: session.is_some(),
             shared: session.map_or_else(Vec::new, |session| {
                 session

@@ -13,7 +13,7 @@ use helix_view::editor;
 
 use crate::{peer::Peer, random::Random};
 
-/// The pause between typed characters, about a fast typist's.
+/// The pause between typed characters.
 const TYPING: Duration = Duration::from_millis(50);
 
 const HELP: &str = "\

@@ -5,7 +5,7 @@ use std::time::Duration;
 use helix_view::DocumentId;
 use rand::{rngs::StdRng, seq::IndexedRandom, Rng, SeedableRng};
 
-use crate::peer::{Driver, Intent, Observation};
+use crate::peer::{Intent, State};
 
 const WORDS: &[&str] = &[
     "the", "peer", "edits", "a", "shared", "buffer", "while", "others", "type", "fn", "let", "x",
@@ -43,8 +43,19 @@ impl Random {
         }
     }
 
-    fn setup(&mut self, obs: &Observation) -> Option<Intent> {
-        if !obs.in_session {
+    pub fn next(&mut self, state: &State) -> Intent {
+        self.pausing = !self.pausing;
+        if self.pausing {
+            let pause = self.interval.mul_f64(self.rng.random_range(0.0..2.0));
+            return Intent::Wait(pause);
+        }
+        self.setup(state)
+            .or_else(|| self.churn(state))
+            .unwrap_or_else(|| self.edit(state))
+    }
+
+    fn setup(&mut self, state: &State) -> Option<Intent> {
+        if !state.in_session {
             return Some(match &self.ticket {
                 Some(ticket) => Intent::Join(ticket.clone()),
                 None => Intent::Host,
@@ -52,36 +63,36 @@ impl Random {
         }
         if self.sharing {
             self.sharing = false;
-            return Some(Intent::Share(obs.focus));
+            return Some(Intent::Share(state.focus));
         }
         if self.ticket.is_none() && self.docs > 0 {
             self.docs -= 1;
             return Some(self.create());
         }
-        let unopened = obs
+        let unopened = state
             .shared
             .iter()
-            .find(|shared| obs.docs.iter().all(|doc| doc.shared != Some(shared.id)));
+            .find(|shared| state.docs.iter().all(|doc| doc.shared != Some(shared.id)));
         if let Some(shared) = unopened {
             return Some(Intent::Open(shared.id));
         }
         // Buffers left behind by leaving or unsharing.
-        let unshared = obs.docs.iter().find(|doc| doc.shared.is_none());
+        let unshared = state.docs.iter().find(|doc| doc.shared.is_none());
         match unshared {
-            Some(doc) if obs.docs.len() > 1 => Some(Intent::Close(doc.id)),
+            Some(doc) if state.docs.len() > 1 => Some(Intent::Close(doc.id)),
             _ => None,
         }
     }
 
-    fn churn(&mut self, obs: &Observation) -> Option<Intent> {
+    fn churn(&mut self, state: &State) -> Option<Intent> {
         if self.ticket.is_none() || !self.rng.random_bool(self.churn) {
             return None;
         }
-        let shared: Vec<_> = obs.docs.iter().filter_map(|doc| doc.shared).collect();
-        let owned: Vec<_> = obs
+        let shared: Vec<_> = state.docs.iter().filter_map(|doc| doc.shared).collect();
+        let owned: Vec<_> = state
             .docs
             .iter()
-            .filter(|doc| doc.shared.is_some_and(|id| obs.owns(id)))
+            .filter(|doc| doc.shared.is_some_and(|id| state.owns(id)))
             .map(|doc| doc.id)
             .collect();
         match self.rng.random_range(0..4) {
@@ -90,20 +101,20 @@ impl Random {
             2 => owned.choose(&mut self.rng).map(|&id| Intent::Unshare(id)),
             _ => {
                 let id = shared.choose(&mut self.rng)?;
-                let doc = obs.docs.iter().find(|doc| doc.shared == Some(*id))?;
+                let doc = state.docs.iter().find(|doc| doc.shared == Some(*id))?;
                 Some(Intent::Close(doc.id))
             }
         }
     }
 
-    fn edit(&mut self, obs: &Observation) -> Intent {
-        let open: Vec<DocumentId> = obs
+    fn edit(&mut self, state: &State) -> Intent {
+        let open: Vec<DocumentId> = state
             .docs
             .iter()
             .filter(|doc| doc.shared.is_some())
             .map(|doc| doc.id)
             .collect();
-        let focus = obs.doc(obs.focus).filter(|doc| doc.shared.is_some());
+        let focus = state.doc(state.focus).filter(|doc| doc.shared.is_some());
         let Some(focus) = focus.filter(|_| !self.rng.random_bool(0.05)) else {
             return match open.choose(&mut self.rng) {
                 Some(&id) => Intent::Focus(id),
@@ -144,19 +155,6 @@ impl Random {
     }
 }
 
-impl Driver for Random {
-    fn next(&mut self, obs: &Observation) -> Intent {
-        self.pausing = !self.pausing;
-        if self.pausing {
-            let pause = self.interval.mul_f64(self.rng.random_range(0.0..2.0));
-            return Intent::Wait(pause);
-        }
-        self.setup(obs)
-            .or_else(|| self.churn(obs))
-            .unwrap_or_else(|| self.edit(obs))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use helix_core::Rope;
@@ -164,8 +162,8 @@ mod tests {
     use super::*;
     use crate::peer::Doc;
 
-    fn observation(in_session: bool) -> Observation {
-        Observation {
+    fn state(in_session: bool) -> State {
+        State {
             in_session,
             shared: Vec::new(),
             docs: vec![Doc {
@@ -177,30 +175,30 @@ mod tests {
         }
     }
 
-    fn intents(random: &mut Random, obs: &Observation, n: usize) -> Vec<Intent> {
-        (0..n).map(|_| random.next(obs)).collect()
+    fn intents(random: &mut Random, state: &State, n: usize) -> Vec<Intent> {
+        (0..n).map(|_| random.next(state)).collect()
     }
 
     #[test]
     fn hosts_without_a_ticket() {
-        let obs = observation(false);
+        let state = state(false);
         let mut random = Random::new(0, None, 1, Duration::ZERO, 0.0);
-        assert_eq!(intents(&mut random, &obs, 2)[1], Intent::Host);
+        assert_eq!(intents(&mut random, &state, 2)[1], Intent::Host);
 
         let ticket = Some("ticket".to_string());
         let mut random = Random::new(0, ticket, 1, Duration::ZERO, 0.0);
         assert_eq!(
-            intents(&mut random, &obs, 2)[1],
+            intents(&mut random, &state, 2)[1],
             Intent::Join("ticket".into())
         );
     }
 
     #[test]
     fn same_seed_same_intents() {
-        let obs = observation(true);
+        let state = state(true);
         let ticket = || Some("ticket".to_string());
         let mut a = Random::new(7, ticket(), 0, Duration::from_millis(10), 0.5);
         let mut b = Random::new(7, ticket(), 0, Duration::from_millis(10), 0.5);
-        assert_eq!(intents(&mut a, &obs, 100), intents(&mut b, &obs, 100));
+        assert_eq!(intents(&mut a, &state, 100), intents(&mut b, &state, 100));
     }
 }
