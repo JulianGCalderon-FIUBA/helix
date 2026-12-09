@@ -153,7 +153,7 @@ impl Peer {
         let end = Instant::now() + duration;
         while Instant::now() < end {
             let intent = driver.next(&self.observe());
-            log::debug!("{intent:?}");
+            log::info!("{intent:?}");
             if let Ok(Err(err)) = timeout_at(end, self.perform(intent)).await {
                 log::warn!("{err:#}");
                 *self.errors.entry(format!("{err:#}")).or_default() += 1;

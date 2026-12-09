@@ -6,64 +6,14 @@ mod peer;
 mod random;
 
 use std::{
-    fs::File,
-    io::Write,
-    path::{Path, PathBuf},
-    sync::Mutex,
+    path::PathBuf,
     time::{Duration, SystemTime},
 };
 
 use anyhow::{ensure, Context, Result};
 use helix_view::editor;
-use log::{Level, Metadata, Record};
 
 use crate::{peer::Peer, random::Random};
-
-/// Logs helix and gossip in detail, and only warnings from the rest, whose
-/// debug output (every packet) would slow the peer down.
-struct Logger(Mutex<File>);
-
-impl log::Log for Logger {
-    fn enabled(&self, metadata: &Metadata) -> bool {
-        let target = metadata.target();
-        let max = if target.starts_with("helix") || target.starts_with("hx_peer") {
-            Level::Debug
-        } else if target.starts_with("iroh_gossip") {
-            Level::Info
-        } else {
-            Level::Warn
-        };
-        metadata.level() <= max
-    }
-
-    fn log(&self, record: &Record) {
-        if !self.enabled(record.metadata()) {
-            return;
-        }
-        let now = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default();
-        let mut file = self.0.lock().unwrap();
-        writeln!(
-            file,
-            "{:.3} {} [{}] {}",
-            now.as_secs_f64(),
-            record.target(),
-            record.level(),
-            record.args()
-        )
-        .ok();
-    }
-
-    fn flush(&self) {}
-}
-
-fn init_log(path: &Path) -> Result<()> {
-    let logger = Logger(Mutex::new(File::create(path)?));
-    log::set_boxed_logger(Box::new(logger))?;
-    log::set_max_level(log::LevelFilter::Debug);
-    Ok(())
-}
 
 /// The pause between typed characters, about a fast typist's.
 const TYPING: Duration = Duration::from_millis(50);
@@ -157,7 +107,7 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     if let Some(path) = &args.log {
-        init_log(path)?;
+        helix_term::logging::init_file(log::LevelFilter::Info, path)?;
     }
 
     let mut config = editor::Config::default();
