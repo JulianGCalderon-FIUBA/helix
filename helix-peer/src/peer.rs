@@ -24,7 +24,7 @@ use helix_view::{
     p2p, theme, DocumentId, Editor,
 };
 use serde::Serialize;
-use tokio::time::{timeout_at, Instant};
+use tokio::time::timeout;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Intent {
@@ -141,15 +141,17 @@ impl Peer {
 
     /// Acts until `duration` is up, then waits `quiet` for edits to settle.
     pub async fn run(&mut self, driver: &mut impl Driver, duration: Duration, quiet: Duration) {
-        let end = Instant::now() + duration;
-        while Instant::now() < end {
-            let intent = driver.next(&self.observe());
-            log::info!("{intent:?}");
-            if let Ok(Err(err)) = timeout_at(end, self.perform(intent)).await {
-                log::warn!("{err:#}");
-                *self.errors.entry(format!("{err:#}")).or_default() += 1;
+        let act = async {
+            loop {
+                let intent = driver.next(&self.observe());
+                log::info!("{intent:?}");
+                if let Err(err) = self.perform(intent).await {
+                    log::warn!("{err:#}");
+                    *self.errors.entry(format!("{err:#}")).or_default() += 1;
+                }
             }
-        }
+        };
+        timeout(duration, act).await.ok();
         self.idle(quiet).await;
     }
 
@@ -290,13 +292,12 @@ impl Peer {
     }
 
     async fn idle(&mut self, duration: Duration) {
-        let deadline = Instant::now() + duration;
-        // A ready event wins over the timeout, so a busy peer would never stop.
-        while Instant::now() < deadline {
-            if timeout_at(deadline, self.handle_event()).await.is_err() {
-                break;
+        let handle = async {
+            loop {
+                self.handle_event().await;
             }
-        }
+        };
+        timeout(duration, handle).await.ok();
     }
 
     /// Handles what hx's event loop would, short of input and rendering.

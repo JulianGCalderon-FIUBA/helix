@@ -1,8 +1,4 @@
-//! A driver that edits at random, pausing between intents.
-//!
-//! Without a ticket it hosts and shares the documents. With one it joins and
-//! opens everything shared. Churn (joining, leaving, sharing and closing)
-//! comes only from joiners, so the host's documents last the whole run.
+//! A driver that edits at random
 
 use std::time::Duration;
 
