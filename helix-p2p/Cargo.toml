@@ -19,7 +19,7 @@ bytes = "1"
 serde = { version = "1.0", features = ["derive"] }
 rand = "0.9.2"
 
-tokio = { version = "1", features = ["rt", "sync", "macros"] }
+tokio = { version = "1", features = ["rt", "sync", "macros", "time"] }
 tokio-stream.workspace = true
 
 loro = "1.16"

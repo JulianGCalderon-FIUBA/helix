@@ -439,6 +439,24 @@ fn losing_a_document_swarm_unshares_it() {
 }
 
 #[test]
+fn failing_to_join_a_document_swarm_unshares_it() {
+    let mut net = Network::default();
+    let owner = net.join();
+    let guest = net.join();
+    let id = net.peer(owner).share("hello");
+    net.flush();
+
+    net.peer(guest).open(id);
+    net.deliver_all();
+    net.peer(guest)
+        .session
+        .transport_exit(Channel::Topic(id.topic()));
+    net.deliver_all();
+
+    assert_eq!(net.peer(guest).unshared, [(id, "lost connection".into())]);
+}
+
+#[test]
 fn leaving_unshares_owned_documents() {
     let mut net = Network::default();
     let owner = net.join();

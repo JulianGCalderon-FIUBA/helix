@@ -1,7 +1,7 @@
 //! A topic based transport layer that moves opaque bytes between peers.
 //! It knows nothing about collaboration.
 
-use std::{collections::HashMap, fmt, future::Future};
+use std::{collections::HashMap, fmt, future::Future, time::Duration};
 
 use anyhow::Result;
 use bytes::Bytes;
@@ -30,6 +30,8 @@ use tokio_stream::{wrappers::UnboundedReceiverStream, StreamMap};
 const MAX_MESSAGE_SIZE: usize = 16 * 1024 * 1024;
 
 const PEER_ALPN: &[u8] = b"helix/peer/0";
+
+const JOIN_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Where messages go to and come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -112,7 +114,7 @@ impl Service {
         self.request(Request::AddAddress(addr));
     }
 
-    /// With bootstrap peers, reports when it reaches one.
+    /// With bootstrap peers, reports when it reaches one, or exits if it reaches none in time.
     pub fn subscribe(&self, topic: TopicId, bootstrap: Vec<EndpointId>) {
         self.request(Request::Subscribe(topic, bootstrap));
     }
@@ -149,6 +151,7 @@ type PeerMessages = stream::Boxed<Result<Bytes>>;
 enum Done {
     Connected(EndpointId, Result<Connection>),
     Sent(EndpointId, Result<()>),
+    JoinTimedOut(TopicId),
 }
 
 struct Actor {
@@ -271,6 +274,10 @@ impl Actor {
         log::info!("subscribing to topic {}", topic.fmt_short());
         if !bootstrap.is_empty() {
             self.joining.insert(topic, Vec::new());
+            self.tasks.spawn(async move {
+                tokio::time::sleep(JOIN_TIMEOUT).await;
+                Done::JoinTimedOut(topic)
+            });
         }
         let subscription = self.gossip.subscribe(topic, bootstrap).await?;
         self.add_subscription(Channel::Topic(topic), subscription);
@@ -329,6 +336,10 @@ impl Actor {
             Done::Sent(peer, Err(err)) => {
                 self.exit(Channel::Peer(peer), format!("failed to send: {err:#}"))
             }
+            Done::JoinTimedOut(topic) if self.joining.contains_key(&topic) => {
+                self.exit(Channel::Topic(topic), "no peer reached".into())
+            }
+            Done::JoinTimedOut(_) => {}
         }
     }
 
