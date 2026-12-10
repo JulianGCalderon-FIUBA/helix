@@ -18,32 +18,29 @@ const WORDS: &[&str] = &[
     "مرحبا", "שלום", "🦀", "🎉", "👍🏽", "👩‍💻", "🇦🇷",
 ];
 
+/// The documents the host shares.
+const DOCS: usize = 2;
+/// The chance that a joiner's next step changes the session.
+const CHURN: f64 = 0.05;
+
 pub struct Random {
     rng: StdRng,
     ticket: Option<String>,
     interval: Duration,
-    churn: f64,
     planned: VecDeque<Intent>,
 }
 
 impl Random {
-    pub fn new(
-        seed: u64,
-        ticket: Option<String>,
-        docs: usize,
-        interval: Duration,
-        churn: f64,
-    ) -> Self {
+    pub fn new(ticket: Option<String>, interval: Duration) -> Self {
         let mut random = Self {
-            rng: StdRng::seed_from_u64(seed),
+            rng: StdRng::from_os_rng(),
             ticket,
             interval,
-            churn,
             planned: VecDeque::new(),
         };
         if random.ticket.is_none() {
             random.planned.push_back(Intent::Host);
-            for _ in 0..docs {
+            for _ in 0..DOCS {
                 let create = random.create();
                 random.planned.extend(create);
             }
@@ -89,7 +86,7 @@ impl Random {
 
     /// Changes the session at random. Only joiners churn.
     fn churn(&mut self, state: &State) -> Vec<Intent> {
-        if self.ticket.is_none() || !self.rng.random_bool(self.churn) {
+        if self.ticket.is_none() || !self.rng.random_bool(CHURN) {
             return Vec::new();
         }
         let shared: Vec<_> = state
