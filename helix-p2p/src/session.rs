@@ -101,13 +101,22 @@ impl Session {
     pub fn create(me: EndpointId, name: Option<String>, seed: u64) -> Self {
         let mut rng = StdRng::seed_from_u64(seed);
         let topic = TopicId::from_bytes(rng.random());
-        log::info!("created session {}", topic.fmt_short());
-        Self::new(me, name, topic, rng)
+        let session = Self::new(me, name, topic, rng);
+        log::info!(
+            "created session {} as {}",
+            topic.fmt_short(),
+            session.describe(me)
+        );
+        session
     }
 
     pub fn join(me: EndpointId, name: Option<String>, topic: TopicId, seed: u64) -> Self {
-        log::info!("joining session {}", topic.fmt_short());
         let mut session = Self::new(me, name, topic, StdRng::seed_from_u64(seed));
+        log::info!(
+            "joining session {} as {}",
+            topic.fmt_short(),
+            session.describe(me)
+        );
         session.hello();
         session
     }
@@ -272,7 +281,7 @@ impl Session {
         match message {
             GossipMessage::Hello { peer, name, .. } => {
                 if self.peers.insert(peer, name.clone()).is_none() {
-                    log::info!("{} joined", peer.fmt_short());
+                    log::info!("{} joined", self.describe(peer));
                     self.events.push_back(Event::Joined { name });
                     self.announce_owned();
                     self.hello();
@@ -282,7 +291,7 @@ impl Session {
             GossipMessage::Bye { peer, .. } => {
                 self.peer_focus.remove(&peer);
                 if let Some(name) = self.peers.remove(&peer) {
-                    log::info!("{} left", peer.fmt_short());
+                    log::info!("{name} ({}) left", peer.fmt_short());
                     self.events.push_back(Event::Left { name });
                 }
             }
@@ -304,14 +313,15 @@ impl Session {
                 id, owner, path, ..
             } => {
                 let meta = SharedMeta { id, owner, path };
+                let label = meta.label();
                 if self.documents.insert(id, meta).is_none() {
-                    log::info!("{} shared {}", owner.fmt_short(), id.fmt_short());
+                    log::info!("{} shared {label}", self.describe(owner));
                 }
             }
             GossipMessage::Unshare { id } => {
                 let unsynced = self.unsync(id);
                 if let Some(meta) = self.documents.remove(&id) {
-                    log::info!("{} unshared {}", meta.owner.fmt_short(), id.fmt_short());
+                    log::info!("{} unshared {}", self.describe(meta.owner), meta.label());
                 }
                 if let Some(meta) = unsynced {
                     self.transmits.push_back(Transmit::Unsubscribe(id.topic()));
@@ -358,7 +368,7 @@ impl Session {
                     Err(reason) => {
                         log::warn!(
                             "{} refused snapshot of {}: {reason}",
-                            peer.fmt_short(),
+                            self.describe(peer),
                             id.fmt_short()
                         );
                         if let Some(meta) = self.unsync(id) {
@@ -502,6 +512,14 @@ impl Session {
         }
         let name = self.peers.get(&peer).cloned();
         name.unwrap_or_else(|| peer.fmt_short().to_string())
+    }
+
+    /// Logs need the id too, to tell peers apart.
+    fn describe(&self, peer: EndpointId) -> String {
+        if peer != self.me && !self.peers.contains_key(&peer) {
+            return peer.fmt_short().to_string();
+        }
+        format!("{} ({})", self.name(peer), peer.fmt_short())
     }
 
     pub fn peer_focus(&self, peer: EndpointId) -> Option<(SharedId, Option<Cursor>)> {
