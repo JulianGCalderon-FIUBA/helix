@@ -252,7 +252,7 @@ impl Session {
             .map(|meta| meta.id)
             .collect();
         for id in owned {
-            log::info!("unsharing {}", id.fmt_short());
+            log::info!("unsharing {}", self.label(id));
             self.send(Channel::Topic(self.topic), &GossipMessage::Unshare { id });
         }
         let bye = GossipMessage::Bye {
@@ -342,7 +342,7 @@ impl Session {
 
         match message {
             GossipMessage::Edit { update } => self.remote_change(id, &update),
-            _ => log::warn!("dropping session message sent to {}", id.fmt_short()),
+            _ => log::warn!("dropping session message sent to {}", self.label(id)),
         }
     }
 
@@ -369,7 +369,7 @@ impl Session {
                 };
                 log::debug!(
                     "received snapshot of {} from {}",
-                    id.fmt_short(),
+                    self.label(id),
                     self.name_and_id(peer)
                 );
                 match replica {
@@ -378,7 +378,7 @@ impl Session {
                         log::warn!(
                             "{} refused snapshot of {}: {reason}",
                             self.name_and_id(peer),
-                            id.fmt_short()
+                            self.label(id)
                         );
                         if let Some(meta) = self.unsync(id) {
                             self.transmits.push_back(Transmit::Unsubscribe(id.topic()));
@@ -399,19 +399,19 @@ impl Session {
             .replicas
             .get(&id)
             .with_context(|| format!("{} is not open", id.fmt_short()))?;
-        log::debug!("sending snapshot of {}", id.fmt_short());
+        log::debug!("sending snapshot of {}", self.label(id));
         Ok(replica.encode())
     }
 
     fn remote_change(&mut self, id: SharedId, update: &[u8]) {
         let Some(replica) = self.replicas.get_mut(&id) else {
-            log::debug!("dropping edit for {}: not open", id.fmt_short());
+            log::debug!("dropping edit for {}: not open", self.label(id));
             return;
         };
         let changes = match replica.from_remote(update) {
             Ok(changes) => changes,
             Err(err) => {
-                log::warn!("dropping update for {}: {err:#}", id.fmt_short());
+                log::warn!("dropping update for {}: {err:#}", self.label(id));
                 return;
             }
         };
@@ -423,22 +423,22 @@ impl Session {
 
     fn load_snapshot(&mut self, id: SharedId, snapshot: &[u8]) {
         let Some(replica) = self.replicas.get_mut(&id) else {
-            log::debug!("dropping snapshot of {}: not open", id.fmt_short());
+            log::debug!("dropping snapshot of {}: not open", self.label(id));
             return;
         };
         if let Err(err) = replica.from_remote(snapshot) {
-            log::warn!("dropping snapshot of {}: {err:#}", id.fmt_short());
+            log::warn!("dropping snapshot of {}: {err:#}", self.label(id));
             return;
         }
-        log::info!("loaded snapshot of {}", id.fmt_short());
         let text = replica.text();
+        log::info!("loaded snapshot of {}", self.label(id));
         self.events.push_back(Event::Reset { id, text });
     }
 
     fn unsync(&mut self, id: SharedId) -> Option<SharedMeta> {
         let meta = self.documents.get(&id).cloned();
         if self.owns(id) {
-            log::info!("unsharing {}", id.fmt_short());
+            log::info!("unsharing {}", self.label(id));
             self.documents.remove(&id);
             self.send(Channel::Topic(self.topic), &GossipMessage::Unshare { id });
         }
@@ -527,10 +527,17 @@ impl Session {
     }
 
     fn name_and_id(&self, peer: EndpointId) -> String {
-        if !self.peers.contains_key(&peer) {
-            self.name(peer)
-        } else {
+        if self.peers.contains_key(&peer) {
             format!("{} ({})", self.name(peer), peer.fmt_short())
+        } else {
+            self.name(peer)
+        }
+    }
+
+    fn label(&self, id: SharedId) -> String {
+        match self.documents.get(&id) {
+            Some(meta) => meta.label(),
+            None => id.fmt_short().to_string(),
         }
     }
 
