@@ -254,6 +254,8 @@ impl Actor {
             }
             Request::Reset => self.reset(),
             Request::Close(chan) => {
+                // Otherwise the shutdown ends every stream, which looks like a failure.
+                self.reset();
                 if let Err(err) = self.router.shutdown().await {
                     log::error!("failed to close: {err:#}");
                 }
