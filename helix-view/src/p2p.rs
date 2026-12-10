@@ -3,6 +3,7 @@
 use std::{future::Future, iter, path::Path};
 
 use anyhow::{ensure, Context, Result};
+use futures_util::TryFutureExt;
 use helix_core::{diff::compare_ropes, ChangeSet, Rope, Selection, Transaction};
 use helix_event::register_hook;
 use helix_p2p::{
@@ -235,7 +236,9 @@ impl Editor {
         let session = Session::join(p2p.transport.id(), name, topic, rand::random());
         p2p.session = Some(session);
         self.drain_session_queue();
-        Ok(joined)
+        Ok(joined.inspect_ok(move |_| {
+            log::info!("joined session {}", topic.fmt_short());
+        }))
     }
 
     pub async fn close_p2p(&self) {

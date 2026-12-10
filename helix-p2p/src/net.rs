@@ -254,6 +254,7 @@ impl Actor {
             }
             Request::Reset => self.reset(),
             Request::Close(chan) => {
+                self.reset();
                 if let Err(err) = self.router.shutdown().await {
                     log::error!("failed to close: {err:#}");
                 }
@@ -263,13 +264,14 @@ impl Actor {
     }
 
     async fn subscribe(&mut self, topic: TopicId, bootstrap: Vec<EndpointId>) -> Result<()> {
-        log::debug!("subscribing to topic {}", topic.fmt_short());
+        log::info!("subscribing to topic {}", topic.fmt_short());
         let subscription = if bootstrap.is_empty() {
             self.gossip.subscribe(topic, bootstrap).await?
         } else {
             // Wait until connected to a peer. This can stall the actor.
             self.gossip.subscribe_and_join(topic, bootstrap).await?
         };
+        log::info!("subscribed to topic {}", topic.fmt_short());
         self.add_subscription(Channel::Topic(topic), subscription);
         Ok(())
     }
@@ -377,6 +379,10 @@ impl Actor {
 
     fn exit(&mut self, channel: Channel, reason: String) {
         log::error!("lost {channel}: {reason}");
+        self.close(channel);
+    }
+
+    fn close(&mut self, channel: Channel) {
         match channel {
             Channel::Topic(_) => self.unsubscribe(channel),
             Channel::Peer(peer) => self.disconnect(peer),
