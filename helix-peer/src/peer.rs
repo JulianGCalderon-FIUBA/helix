@@ -142,6 +142,7 @@ impl Peer {
             }
         };
         timeout(duration, act).await.ok();
+        log::info!("settling for {quiet:?}");
         self.idle(quiet).await;
     }
 

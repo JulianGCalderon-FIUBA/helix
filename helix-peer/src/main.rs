@@ -1,10 +1,11 @@
 mod peer;
 mod random;
 
-use std::{path::PathBuf, time::Duration};
+use std::{fs::File, path::PathBuf, sync::Mutex, time::Duration};
 
 use anyhow::{Context, Result};
 use helix_view::editor;
+use tracing_subscriber::EnvFilter;
 
 use crate::{peer::Peer, random::Random};
 
@@ -83,7 +84,11 @@ async fn main() -> Result<()> {
     }
 
     if let Some(path) = &args.log {
-        helix_term::logging::init_file(log::LevelFilter::Info, path)?;
+        tracing_subscriber::fmt()
+            .with_env_filter(EnvFilter::from_default_env())
+            .with_writer(Mutex::new(File::create(path)?))
+            .with_ansi(false)
+            .init();
     }
 
     let mut config = editor::Config::default();
@@ -95,6 +100,7 @@ async fn main() -> Result<()> {
         .await;
 
     let report = peer.report();
+    log::info!("report: {}", serde_json::to_string(&report)?);
     if args.ticket.is_none() {
         peer.idle(QUIET).await;
     }
