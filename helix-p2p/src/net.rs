@@ -7,7 +7,7 @@ use anyhow::Result;
 use bytes::Bytes;
 use iroh::{
     address_lookup::memory::MemoryLookup,
-    endpoint::{presets, Connection, ConnectionError},
+    endpoint::{presets, Connection},
     protocol::{AcceptError, ProtocolHandler, Router},
     Endpoint, SecretKey,
 };
@@ -254,7 +254,6 @@ impl Actor {
             }
             Request::Reset => self.reset(),
             Request::Close(chan) => {
-                // Otherwise the shutdown ends every stream, which looks like a failure.
                 self.reset();
                 if let Err(err) = self.router.shutdown().await {
                     log::error!("failed to close: {err:#}");
@@ -374,7 +373,6 @@ impl Actor {
                     .events
                     .send(Event::Received(Channel::Peer(peer), message));
             }
-            Err(err) if closed_by_peer(&err) => self.close(Channel::Peer(peer)),
             Err(err) => self.exit(Channel::Peer(peer), format!("connection lost: {err:#}")),
         }
     }
@@ -391,13 +389,6 @@ impl Actor {
         }
         let _ = self.events.send(Event::Exit(channel));
     }
-}
-
-fn closed_by_peer(err: &anyhow::Error) -> bool {
-    matches!(
-        err.downcast_ref(),
-        Some(ConnectionError::ApplicationClosed(_))
-    )
 }
 
 async fn receive_from_peer(connection: &Connection) -> Result<Bytes> {

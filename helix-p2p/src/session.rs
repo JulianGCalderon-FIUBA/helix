@@ -105,7 +105,7 @@ impl Session {
         log::info!(
             "created session {} as {}",
             topic.fmt_short(),
-            session.describe(me)
+            session.name_and_id(me)
         );
         session
     }
@@ -115,7 +115,7 @@ impl Session {
         log::info!(
             "joining session {} as {}",
             topic.fmt_short(),
-            session.describe(me)
+            session.name_and_id(me)
         );
         session.hello();
         session
@@ -281,7 +281,7 @@ impl Session {
         match message {
             GossipMessage::Hello { peer, name, .. } => {
                 if self.peers.insert(peer, name.clone()).is_none() {
-                    log::info!("{} joined", self.describe(peer));
+                    log::info!("{} joined", self.name_and_id(peer));
                     self.events.push_back(Event::Joined { name });
                     self.announce_owned();
                     self.hello();
@@ -315,13 +315,13 @@ impl Session {
                 let meta = SharedMeta { id, owner, path };
                 let label = meta.label();
                 if self.documents.insert(id, meta).is_none() {
-                    log::info!("{} shared {label}", self.describe(owner));
+                    log::info!("{} shared {label}", self.name_and_id(owner));
                 }
             }
             GossipMessage::Unshare { id } => {
                 let unsynced = self.unsync(id);
                 if let Some(meta) = self.documents.remove(&id) {
-                    log::info!("{} unshared {}", self.describe(meta.owner), meta.label());
+                    log::info!("{} unshared {}", self.name_and_id(meta.owner), meta.label());
                 }
                 if let Some(meta) = unsynced {
                     self.transmits.push_back(Transmit::Unsubscribe(id.topic()));
@@ -361,20 +361,23 @@ impl Session {
             }
             PeerMessage::Snapshot { request, replica } => {
                 let Some((_, id)) = self.pending.remove(&request) else {
-                    log::debug!("dropping unrequested snapshot from {}", self.describe(peer));
+                    log::debug!(
+                        "dropping unrequested snapshot from {}",
+                        self.name_and_id(peer)
+                    );
                     return;
                 };
                 log::debug!(
                     "received snapshot of {} from {}",
                     id.fmt_short(),
-                    self.describe(peer)
+                    self.name_and_id(peer)
                 );
                 match replica {
                     Ok(replica) => self.load_snapshot(id, &replica),
                     Err(reason) => {
                         log::warn!(
                             "{} refused snapshot of {}: {reason}",
-                            self.describe(peer),
+                            self.name_and_id(peer),
                             id.fmt_short()
                         );
                         if let Some(meta) = self.unsync(id) {
@@ -523,12 +526,12 @@ impl Session {
         name.unwrap_or_else(|| peer.fmt_short().to_string())
     }
 
-    /// Logs need the id too, to tell peers apart.
-    fn describe(&self, peer: EndpointId) -> String {
-        if peer != self.me && !self.peers.contains_key(&peer) {
-            return peer.fmt_short().to_string();
+    fn name_and_id(&self, peer: EndpointId) -> String {
+        if !self.peers.contains_key(&peer) {
+            self.name(peer)
+        } else {
+            format!("{} ({})", self.name(peer), peer.fmt_short())
         }
-        format!("{} ({})", self.name(peer), peer.fmt_short())
     }
 
     pub fn peer_focus(&self, peer: EndpointId) -> Option<(SharedId, Option<Cursor>)> {
