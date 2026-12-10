@@ -45,7 +45,7 @@ pub enum Intent {
 }
 
 pub struct State {
-    pub in_session: bool,
+    pub connected: bool,
     pub shared: Vec<Shared>,
     pub docs: Vec<Doc>,
     pub focus: DocumentId,
@@ -77,7 +77,7 @@ impl State {
 #[derive(Serialize)]
 pub struct Report {
     name: Option<String>,
-    in_session: bool,
+    connected: bool,
     errors: BTreeMap<String, usize>,
     docs: Vec<DocReport>,
 }
@@ -153,7 +153,7 @@ impl Peer {
     pub fn state(&self) -> State {
         let session = self.editor.session().ok();
         State {
-            in_session: session.is_some(),
+            connected: session.is_some(),
             shared: session.map_or_else(Vec::new, |session| {
                 session
                     .documents()
@@ -204,7 +204,7 @@ impl Peer {
             .collect();
         Report {
             name: self.editor.config().p2p.name.clone(),
-            in_session: session.is_some(),
+            connected: session.is_some(),
             errors: self.errors.clone(),
             docs,
         }

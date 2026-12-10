@@ -66,7 +66,7 @@ impl Random {
 
     /// Gets the peer ready to edit
     fn setup(&mut self, state: &State) -> Vec<Intent> {
-        if !state.in_session {
+        if !state.connected {
             return self.ticket.iter().cloned().map(Intent::Join).collect();
         }
         let unopened = state
