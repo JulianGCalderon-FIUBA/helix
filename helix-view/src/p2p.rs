@@ -3,6 +3,7 @@
 use std::{future::Future, iter, path::Path};
 
 use anyhow::{ensure, Context, Result};
+use futures_util::TryFutureExt;
 use helix_core::{diff::compare_ropes, ChangeSet, Rope, Selection, Transaction};
 use helix_event::register_hook;
 use helix_p2p::{
@@ -235,7 +236,15 @@ impl Editor {
         let session = Session::join(p2p.transport.id(), name, topic, rand::random());
         p2p.session = Some(session);
         self.drain_session_queue();
-        Ok(joined)
+        Ok(joined.inspect_ok(move |_| {
+            log::info!("joined session {}", topic.fmt_short());
+        }))
+    }
+
+    pub async fn close_p2p(&self) {
+        if let Some(p2p) = &self.p2p {
+            p2p.transport.close().await;
+        }
     }
 
     pub fn leave_session(&mut self) -> Result<()> {
@@ -406,8 +415,14 @@ impl Editor {
                 let view_id = self.get_synced_view_id(doc_id);
                 let doc = doc_mut!(self, &doc_id);
 
-                // Keeps selections where the text didn't change.
-                let transaction = compare_ropes(doc.text(), &Rope::from(text));
+                let text = Rope::from(text);
+                let line = doc
+                    .selection(view_id)
+                    .primary()
+                    .cursor_line(doc.text().slice(..));
+                let pos = text.line_to_char(line.min(text.len_lines() - 1));
+                let transaction =
+                    compare_ropes(doc.text(), &text).with_selection(Selection::point(pos));
 
                 // So that the hook doesn't send the remote edit back out as a local one.
                 doc.shared = None;
@@ -422,13 +437,12 @@ impl Editor {
                     self.move_to_peer(peer);
                 }
             }
-            Event::Unshared { id, reason } => {
-                let Some(doc) = self.documents_mut().find(|doc| doc.shared == Some(id)) else {
+            Event::Unshared { meta, reason } => {
+                let Some(doc) = self.documents_mut().find(|doc| doc.shared == Some(meta.id)) else {
                     return;
                 };
                 doc.shared = None;
-                let name = doc.display_name().into_owned();
-                self.set_status(format!("stopped syncing {name}: {reason}"));
+                self.set_status(format!("stopped syncing {}: {reason}", meta.label()));
             }
             Event::Joined { name } => self.set_status(format!("{name} joined")),
             Event::Left { name } => self.set_status(format!("{name} left")),

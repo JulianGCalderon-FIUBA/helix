@@ -211,9 +211,10 @@ pub(super) fn share(editor: &mut Editor) -> anyhow::Result<()> {
 
 pub(super) fn unshare(editor: &mut Editor) -> anyhow::Result<()> {
     let doc = doc!(editor);
-    let (doc_id, name) = (doc.id(), doc.display_name().into_owned());
+    let (doc_id, id) = (doc.id(), doc.shared.context("buffer is not shared")?);
+    let label = editor.session()?.documents()[&id].label();
     editor.unshare_document(doc_id)?;
-    editor.set_status(format!("stopped syncing {name}"));
+    editor.set_status(format!("stopped syncing {label}"));
     Ok(())
 }
 
