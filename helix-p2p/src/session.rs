@@ -361,8 +361,14 @@ impl Session {
             }
             PeerMessage::Snapshot { request, replica } => {
                 let Some((_, id)) = self.pending.remove(&request) else {
+                    log::debug!("dropping unrequested snapshot from {}", self.describe(peer));
                     return;
                 };
+                log::debug!(
+                    "received snapshot of {} from {}",
+                    id.fmt_short(),
+                    self.describe(peer)
+                );
                 match replica {
                     Ok(replica) => self.load_snapshot(id, &replica),
                     Err(reason) => {
@@ -396,6 +402,7 @@ impl Session {
 
     fn remote_change(&mut self, id: SharedId, update: &[u8]) {
         let Some(replica) = self.replicas.get_mut(&id) else {
+            log::debug!("dropping edit for {}: not open", id.fmt_short());
             return;
         };
         let changes = match replica.from_remote(update) {
@@ -413,12 +420,14 @@ impl Session {
 
     fn load_snapshot(&mut self, id: SharedId, snapshot: &[u8]) {
         let Some(replica) = self.replicas.get_mut(&id) else {
+            log::debug!("dropping snapshot of {}: not open", id.fmt_short());
             return;
         };
         if let Err(err) = replica.from_remote(snapshot) {
             log::warn!("dropping snapshot of {}: {err:#}", id.fmt_short());
             return;
         }
+        log::info!("loaded snapshot of {}", id.fmt_short());
         let text = replica.text();
         self.events.push_back(Event::Reset { id, text });
     }
