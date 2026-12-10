@@ -29,7 +29,7 @@ HELIX_DISABLE_AUTO_GRAMMAR_BUILD=1 cargo build -p helix-peer
 peer=target/debug/hx-peer
 flags=(--duration "$duration" --interval "$interval")
 
-export RUST_LOG=${RUST_LOG:-warn,helix_p2p=info,helix_view=info,hx_peer=info}
+export RUST_LOG=${RUST_LOG:-warn,helix_p2p=debug,helix_view=info,hx_peer=info}
 
 dir=$(mktemp -d)
 echo "output: $dir"
