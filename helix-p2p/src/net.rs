@@ -150,6 +150,7 @@ impl Service {
 type Events = stream::Boxed<Option<Result<GossipEvent, ApiError>>>;
 type PeerMessages = stream::Boxed<Result<Bytes>>;
 type Join = stream::Boxed<(Result<GossipTopic>, oneshot::Sender<Result<()>>)>;
+type Connect = stream::Boxed<Result<Connection>>;
 
 struct Actor {
     endpoint: Endpoint,
@@ -161,11 +162,12 @@ struct Actor {
     senders: HashMap<Channel, GossipSender>,
     receivers: StreamMap<Channel, Events>,
     joins: StreamMap<TopicId, Join>,
-    /// Messages to send once joined.
+    /// Messages to send once joined or connected.
     queued: HashMap<Channel, Vec<Bytes>>,
     /// Connections that peers opened to us.
     incoming: UnboundedReceiver<Connection>,
     peers: HashMap<EndpointId, Connection>,
+    connects: StreamMap<EndpointId, Connect>,
     peer_messages: StreamMap<EndpointId, PeerMessages>,
 }
 
@@ -211,6 +213,7 @@ impl Actor {
             queued: HashMap::new(),
             incoming,
             peers: HashMap::new(),
+            connects: StreamMap::new(),
             peer_messages: StreamMap::new(),
         }
     }
@@ -230,6 +233,9 @@ impl Actor {
                     self.on_join(topic, result, chan).await
                 }
                 Some(connection) = self.incoming.recv() => self.add_peer(connection),
+                Some((peer, result)) = self.connects.next() => {
+                    self.on_connect(peer, result).await
+                }
                 Some((peer, message)) = self.peer_messages.next() => {
                     self.on_peer_message(peer, message)
                 }
@@ -322,30 +328,40 @@ impl Actor {
                     log::warn!("failed to broadcast: {err:#}")
                 }
             }
-            Channel::Peer(peer) => {
-                if let Err(err) = self.send_to_peer(peer, message).await {
-                    self.exit(channel, format!("failed to send: {err:#}"));
+            Channel::Peer(peer) => match self.peers.get(&peer) {
+                Some(connection) => {
+                    if let Err(err) = send_to_peer(connection, message).await {
+                        self.exit(channel, format!("failed to send: {err:#}"));
+                    }
                 }
-            }
+                None => {
+                    self.connect(peer);
+                    self.queued.insert(channel, vec![message]);
+                }
+            },
         }
     }
 
-    async fn send_to_peer(&mut self, peer: EndpointId, message: Bytes) -> Result<()> {
-        let connection = match self.peers.get(&peer) {
-            Some(connection) => connection.clone(),
-            None => {
-                // Wait until connected. This can stall the actor.
-                let connection = self.endpoint.connect(peer, PEER_ALPN).await?;
-                self.add_peer(connection.clone());
-                connection
-            }
-        };
+    /// Connects in the background, so that the actor keeps handling requests.
+    fn connect(&mut self, peer: EndpointId) {
+        let endpoint = self.endpoint.clone();
+        let connect = async move { Ok(endpoint.connect(peer, PEER_ALPN).await?) };
+        self.connects
+            .insert(peer, stream::once_future(connect).boxed());
+    }
 
-        log::trace!("sending {} bytes to {}", message.len(), peer.fmt_short());
-        let mut send = connection.open_uni().await?;
-        send.write_all(&message).await?;
-        send.finish()?;
-        Ok(())
+    async fn on_connect(&mut self, peer: EndpointId, result: Result<Connection>) {
+        let channel = Channel::Peer(peer);
+        let queued = self.queued.remove(&channel).unwrap_or_default();
+        match result {
+            Ok(connection) => {
+                self.add_peer(connection);
+                for message in queued {
+                    self.send(channel, message).await;
+                }
+            }
+            Err(err) => self.exit(channel, format!("failed to connect: {err:#}")),
+        }
     }
 
     fn add_peer(&mut self, connection: Connection) {
@@ -362,6 +378,8 @@ impl Actor {
 
     fn disconnect(&mut self, peer: EndpointId) {
         self.peers.remove(&peer);
+        self.connects.remove(&peer);
+        self.queued.remove(&Channel::Peer(peer));
         self.peer_messages.remove(&peer);
         log::info!("disconnected from peer {}", peer.fmt_short());
     }
@@ -382,6 +400,7 @@ impl Actor {
         self.joins.clear();
         self.queued.clear();
         self.peers.clear();
+        self.connects.clear();
         self.peer_messages.clear();
         log::info!("left every topic and peer");
     }
@@ -441,6 +460,15 @@ async fn join(gossip: Gossip, topic: TopicId, bootstrap: Vec<EndpointId>) -> Res
     let joined = gossip.subscribe_and_join(topic, bootstrap);
     let result = timeout(JOIN_TIMEOUT, joined).await;
     Ok(result.map_err(|_| anyhow!("no peer answered"))??)
+}
+
+async fn send_to_peer(connection: &Connection, message: Bytes) -> Result<()> {
+    let peer = connection.remote_id();
+    log::trace!("sending {} bytes to {}", message.len(), peer.fmt_short());
+    let mut send = connection.open_uni().await?;
+    send.write_all(&message).await?;
+    send.finish()?;
+    Ok(())
 }
 
 async fn receive_from_peer(connection: &Connection) -> Result<Bytes> {
