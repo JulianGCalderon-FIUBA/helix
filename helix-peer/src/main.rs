@@ -111,6 +111,11 @@ async fn main() -> Result<()> {
     let mut config = editor::Config::default();
     config.p2p.name = args.name;
     let mut peer = Peer::new(config, TYPING);
+    // Leaving unshares the host's documents, so it leaves last.
+    let wait = match args.ticket {
+        Some(_) => Duration::ZERO,
+        None => Duration::from_secs(args.quiet),
+    };
     let mut driver = Random::new(
         args.seed,
         args.ticket,
@@ -122,7 +127,9 @@ async fn main() -> Result<()> {
     peer.run(&mut driver, duration, Duration::from_secs(args.quiet))
         .await;
 
+    // The report reads the session, so it comes before leaving.
     let report = serde_json::to_string_pretty(&peer.report())?;
+    peer.leave(wait).await;
     match args.report {
         Some(path) => std::fs::write(path, report)?,
         None => println!("{report}"),
