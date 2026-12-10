@@ -180,6 +180,7 @@ impl Peer {
             // give a moment for the network to tell others
             self.idle(Duration::from_secs(1)).await;
         }
+        self.editor.close_p2p().await;
     }
 
     pub fn report(&self) -> Report {
