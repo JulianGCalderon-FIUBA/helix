@@ -1,7 +1,6 @@
 //! A headless editor that acts out intents.
 
 use std::{
-    collections::BTreeMap,
     hash::{DefaultHasher, Hash, Hasher},
     path::PathBuf,
     sync::Arc,
@@ -78,7 +77,6 @@ impl State {
 pub struct Report {
     name: Option<String>,
     connected: bool,
-    errors: BTreeMap<String, usize>,
     docs: Vec<DocReport>,
 }
 
@@ -94,21 +92,19 @@ pub struct Peer {
     compositor: Compositor,
     jobs: Jobs,
     typing: Duration,
-    errors: BTreeMap<String, usize>,
 }
 
 impl Peer {
     pub fn new(mut config: editor::Config, typing: Duration) -> Self {
         config.lsp.enable = false;
         config.word_completion.enable = false;
-        // Editor hooks queue jobs here.
-        let jobs = Jobs::new();
-        let area = Rect::new(0, 0, 120, 40);
         let config = Arc::new(ArcSwap::from_pointee(Config {
             editor: config,
             ..Default::default()
         }));
 
+        let jobs = Jobs::new();
+        let area = Rect::new(0, 0, 120, 40);
         let handlers = helix_term::setup_handlers(config.clone());
         let mut editor = Editor::new(
             area,
@@ -120,6 +116,7 @@ impl Peer {
             handlers,
             WorkspaceTrust::fully_trusted(),
         );
+
         if let Some(p2p) = &editor.p2p {
             p2p::register_hooks(p2p);
         }
@@ -130,7 +127,6 @@ impl Peer {
             compositor: Compositor::new(area),
             jobs,
             typing,
-            errors: BTreeMap::new(),
         }
     }
 
@@ -142,7 +138,6 @@ impl Peer {
                 log::info!("{intent:?}");
                 if let Err(err) = self.perform(intent).await {
                     log::warn!("{err:#}");
-                    *self.errors.entry(format!("{err:#}")).or_default() += 1;
                 }
             }
         };
@@ -150,6 +145,7 @@ impl Peer {
         self.idle(quiet).await;
     }
 
+    /// Returns the current state of the peer, to decide next intent.
     pub fn state(&self) -> State {
         let session = self.editor.session().ok();
         State {
@@ -177,9 +173,10 @@ impl Peer {
         }
     }
 
-    /// Gives the network a moment to tell the others before the process exits.
+    /// Leaves the session.
     pub async fn leave(&mut self) {
         if self.editor.leave_session().is_ok() {
+            // give a moment for the network to tell others
             self.idle(Duration::from_secs(1)).await;
         }
     }
@@ -205,7 +202,6 @@ impl Peer {
         Report {
             name: self.editor.config().p2p.name.clone(),
             connected: session.is_some(),
-            errors: self.errors.clone(),
             docs,
         }
     }
@@ -318,7 +314,6 @@ impl Peer {
                     helix_event::request_redraw();
                 }
                 EditorEvent::Redraw => self.render(),
-                // A redraw requested before the idle timer fires only happens here.
                 EditorEvent::IdleTimer => {
                     self.editor.clear_idle_timer();
                     if self.editor.needs_redraw {
@@ -330,7 +325,6 @@ impl Peer {
         }
     }
 
-    /// hx shares where its cursor is when it renders.
     fn render(&mut self) {
         self.editor.needs_redraw = false;
         helix_event::start_frame();
