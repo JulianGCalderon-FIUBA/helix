@@ -7,7 +7,7 @@ use anyhow::Result;
 use bytes::Bytes;
 use iroh::{
     address_lookup::memory::MemoryLookup,
-    endpoint::{presets, Connection},
+    endpoint::{presets, Connection, ConnectionError},
     protocol::{AcceptError, ProtocolHandler, Router},
     Endpoint, SecretKey,
 };
@@ -372,18 +372,30 @@ impl Actor {
                     .events
                     .send(Event::Received(Channel::Peer(peer), message));
             }
+            Err(err) if closed_by_peer(&err) => self.close(Channel::Peer(peer)),
             Err(err) => self.exit(Channel::Peer(peer), format!("connection lost: {err:#}")),
         }
     }
 
     fn exit(&mut self, channel: Channel, reason: String) {
         log::error!("lost {channel}: {reason}");
+        self.close(channel);
+    }
+
+    fn close(&mut self, channel: Channel) {
         match channel {
             Channel::Topic(_) => self.unsubscribe(channel),
             Channel::Peer(peer) => self.disconnect(peer),
         }
         let _ = self.events.send(Event::Exit(channel));
     }
+}
+
+fn closed_by_peer(err: &anyhow::Error) -> bool {
+    matches!(
+        err.downcast_ref(),
+        Some(ConnectionError::ApplicationClosed(_))
+    )
 }
 
 async fn receive_from_peer(connection: &Connection) -> Result<Bytes> {
