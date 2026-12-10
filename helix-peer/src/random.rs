@@ -73,15 +73,9 @@ impl Random {
             .shared
             .iter()
             .find(|shared| state.docs.iter().all(|doc| doc.shared != Some(shared.id)));
-        if let Some(shared) = unopened {
-            return vec![Intent::Open(shared.id)];
-        }
-        // Buffers left behind by leaving or unsharing.
-        let unshared = state.docs.iter().find(|doc| doc.shared.is_none());
-        match unshared {
-            Some(doc) if state.docs.len() > 1 => vec![Intent::Close(doc.id)],
-            _ => Vec::new(),
-        }
+        unopened
+            .map(|shared| vec![Intent::Open(shared.id)])
+            .unwrap_or_default()
     }
 
     /// Changes the session at random. Only joiners churn.
