@@ -254,7 +254,6 @@ impl Actor {
             }
             Request::Reset => self.reset(),
             Request::Close(chan) => {
-                // Also closes the endpoint.
                 if let Err(err) = self.router.shutdown().await {
                     log::error!("failed to close: {err:#}");
                 }
