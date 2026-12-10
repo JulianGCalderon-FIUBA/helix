@@ -355,6 +355,13 @@ impl Session {
         match message {
             PeerMessage::SnapshotRequest { request, id } => {
                 let replica = self.snapshot(id).map_err(|err| format!("{err:#}"));
+                if replica.is_ok() {
+                    log::debug!(
+                        "sending snapshot of {} to {}",
+                        self.label(id),
+                        self.name_and_id(peer)
+                    );
+                }
                 self.send(
                     Channel::Peer(peer),
                     &PeerMessage::Snapshot { request, replica },
@@ -400,7 +407,6 @@ impl Session {
             .replicas
             .get(&id)
             .with_context(|| format!("{} is not open", id.fmt_short()))?;
-        log::debug!("sending snapshot of {}", self.label(id));
         Ok(replica.encode())
     }
 
