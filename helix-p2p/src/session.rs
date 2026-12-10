@@ -296,7 +296,7 @@ impl Session {
             }
             GossipMessage::Bye { peer, .. } => {
                 self.peer_focus.remove(&peer);
-                let name_and_id = self.name_and_id(peer.clone());
+                let name_and_id = self.name_and_id(peer);
                 if let Some(name) = self.peers.remove(&peer) {
                     log::info!("{} left", name_and_id);
                     self.events.push_back(Event::Left { name });
