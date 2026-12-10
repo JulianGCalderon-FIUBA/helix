@@ -9,13 +9,12 @@ use crate::peer::{Intent, State};
 
 #[rustfmt::skip]
 const WORDS: &[&str] = &[
-    "the", "a", "peer", "edits", "shared", "buffer", "while", "others", "type", "quickly",
+    "the", "peer", "edits", "a", "shared", "buffer", "while", "others", "type", "quickly",
     "cursor", "line", "session", "merge", "conflict", "again", "never", "always", "together",
     "fn", "let", "mut", "if", "else", "match", "return", "struct", "impl", "for", "in", "x", "y",
-    "count", "=", "==", "=>", "->", "::", "+", "-", "*", "&&", "{", "}", "(", ")", "[", "]", ";",
-    ",", ".", "\"", "'", "//", "\t",
-    "ñandú", "café", "naïve", "Straße", "œuvre", "e\u{301}", "日本", "東京", "한국어", "Привет",
-    "مرحبا", "שלום", "🦀", "🎉", "👍🏽", "👩‍💻", "🇦🇷",
+    "=", "==", "=>", "->", "::", "+", "-", "*", "&&", "{", "}", "(", ")", "[", "]", ";", ",", ".",
+    "ñandú", "pingüino", "eichhörnchen", "żółw", "žirafa", "þröstur", "kırlangıç", "mèo",
+    "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "🧑🏻‍🤝‍🧑🏿", "👨‍👩‍👧‍👦", "👁️‍🗨️", "🧔🏽‍♀️", "🏳️‍⚧️", "❤️‍🔥", "#️⃣", "🇦🇷", "🫠",
 ];
 
 /// The documents the host shares.
