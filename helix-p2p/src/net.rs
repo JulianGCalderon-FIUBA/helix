@@ -169,6 +169,7 @@ impl Actor {
             .bind()
             .await
             .expect("failed to bind the endpoint");
+        endpoint.online().await;
         log::info!("listening as {}", endpoint.id().fmt_short());
 
         let gossip = Gossip::builder()
@@ -227,12 +228,7 @@ impl Actor {
     async fn handle(&mut self, request: Request) {
         match request {
             Request::Address(chan) => {
-                // Offline, this waits forever, so it must not stall the actor.
-                let endpoint = self.endpoint.clone();
-                tokio::spawn(async move {
-                    endpoint.online().await;
-                    let _ = chan.send(endpoint.addr());
-                });
+                let _ = chan.send(self.endpoint.addr());
             }
             Request::AddAddress(addr) => self.addresses.add_endpoint_info(addr),
             Request::Subscribe(topic, bootstrap, chan) => {
