@@ -10,16 +10,21 @@ const SESSION: TopicId = TopicId::from_bytes([1; 32]);
 struct PeerTransport {
     id: EndpointId,
     topics: HashSet<TopicId>,
+    joining: HashSet<TopicId>,
 }
 
 impl PeerTransport {
     fn apply(&mut self, transmit: Transmit) {
         match transmit {
-            Transmit::Subscribe(topic, _) => {
+            Transmit::Subscribe(topic, bootstrap) if bootstrap.is_empty() => {
                 self.topics.insert(topic);
+            }
+            Transmit::Subscribe(topic, _) => {
+                self.joining.insert(topic);
             }
             Transmit::Unsubscribe(topic) => {
                 self.topics.remove(&topic);
+                self.joining.remove(&topic);
             }
             Transmit::Send(..) => unreachable!("the network delivers sends"),
         }
@@ -101,6 +106,7 @@ impl Network {
             transport: PeerTransport {
                 id,
                 topics: HashSet::from([SESSION]),
+                joining: HashSet::new(),
             },
             buffers: HashMap::new(),
             unshared: Vec::new(),
@@ -128,7 +134,25 @@ impl Network {
             .expect("peer should have joined")
     }
 
+    /// Joining a swarm takes longer than delivering messages.
     fn flush(&mut self) {
+        loop {
+            self.deliver_all();
+            let mut joined = false;
+            for peer in &mut self.peers {
+                for topic in std::mem::take(&mut peer.transport.joining) {
+                    peer.transport.topics.insert(topic);
+                    peer.session.transport_joined(topic);
+                    joined = true;
+                }
+            }
+            if !joined {
+                return;
+            }
+        }
+    }
+
+    fn deliver_all(&mut self) {
         loop {
             let mut transmits = Vec::new();
             for peer in &mut self.peers {
@@ -267,6 +291,23 @@ fn edits_while_opening_are_not_lost() {
     // The owner edits before the guest subscribes,
     // so only the snapshot can carry the edit.
     net.peer(guest).open(id);
+    net.peer(owner).insert(id, 5, "!");
+    net.flush();
+
+    assert_eq!(net.peer(guest).text(id), "hello!");
+}
+
+#[test]
+fn edits_while_joining_are_not_lost() {
+    let mut net = Network::default();
+    let owner = net.join();
+    let guest = net.join();
+    let id = net.peer(owner).share("hello");
+    net.flush();
+
+    // The guest misses this edit, so only the snapshot can carry it.
+    net.peer(guest).open(id);
+    net.deliver_all();
     net.peer(owner).insert(id, 5, "!");
     net.flush();
 

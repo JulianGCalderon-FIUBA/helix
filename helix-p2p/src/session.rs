@@ -163,22 +163,28 @@ impl Session {
         log::info!("opening {}", meta.label());
         let owner = meta.owner;
 
-        // Subscribe first, so that no edit after the snapshot is missed.
         self.replicas.insert(id, Replica::empty());
+        self.pending.insert(self.rng.random(), (owner, id));
         self.transmits
             .push_back(Transmit::Subscribe(id.topic(), vec![owner]));
-        self.resync(id, owner);
         Ok(())
     }
 
-    /// Asks the owner for a snapshot.
-    fn resync(&mut self, id: SharedId, owner: EndpointId) {
-        let request = self.rng.random();
-        self.pending.insert(request, (owner, id));
-        self.send(
-            Channel::Peer(owner),
-            &PeerMessage::SnapshotRequest { request, id },
-        );
+    /// Snapshots are requested only once in the document's swarm, so that
+    /// no edit after them is missed.
+    pub fn transport_joined(&mut self, topic: TopicId) {
+        let requests: Vec<_> = self
+            .pending
+            .iter()
+            .filter(|(_, (_, id))| id.topic() == topic)
+            .map(|(&request, &(owner, id))| (request, owner, id))
+            .collect();
+        for (request, owner, id) in requests {
+            self.send(
+                Channel::Peer(owner),
+                &PeerMessage::SnapshotRequest { request, id },
+            );
+        }
     }
 
     pub fn local_change(&mut self, id: SharedId, changes: &ChangeSet) {

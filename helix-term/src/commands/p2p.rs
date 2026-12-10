@@ -19,7 +19,7 @@ pub fn session_new(cx: &mut Context) {
 }
 
 pub fn session_join(cx: &mut Context) {
-    if let Err(err) = join_session(cx.editor, cx.jobs, None) {
+    if let Err(err) = join_session(cx.editor, None) {
         cx.editor.set_error(err.to_string());
     }
 }
@@ -172,11 +172,7 @@ pub(super) fn new_session(editor: &mut Editor, jobs: &mut Jobs) -> anyhow::Resul
 }
 
 /// Without a ticket, takes the one in the clipboard.
-pub(super) fn join_session(
-    editor: &mut Editor,
-    jobs: &mut Jobs,
-    ticket: Option<&str>,
-) -> anyhow::Result<()> {
+pub(super) fn join_session(editor: &mut Editor, ticket: Option<&str>) -> anyhow::Result<()> {
     let ticket = match ticket {
         Some(ticket) => ticket.to_string(),
         None => editor
@@ -186,17 +182,8 @@ pub(super) fn join_session(
             .into_owned(),
     };
 
-    let joined = editor.join_session(ticket.trim())?;
+    editor.join_session(ticket.trim())?;
     editor.set_status("joining session");
-    jobs.callback(async move {
-        let result = joined.await;
-        Ok(Callback::Editor(Box::new(
-            move |editor: &mut Editor| match result {
-                Ok(()) => editor.set_status("joined session"),
-                Err(err) => editor.set_error(format!("failed to join session: {err:#}")),
-            },
-        )))
-    });
     Ok(())
 }
 

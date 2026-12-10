@@ -2981,7 +2981,7 @@ fn session_join(
     if event != PromptEvent::Validate {
         return Ok(());
     }
-    p2p::join_session(cx.editor, cx.jobs, args.first())
+    p2p::join_session(cx.editor, args.first())
 }
 
 fn session_share(

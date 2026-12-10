@@ -3,7 +3,6 @@
 use std::{future::Future, iter, path::Path};
 
 use anyhow::{ensure, Context, Result};
-use futures_util::TryFutureExt;
 use helix_core::{diff::compare_ropes, ChangeSet, Rope, Selection, Transaction};
 use helix_event::register_hook;
 use helix_p2p::{
@@ -94,10 +93,7 @@ impl P2p {
 
     fn transmit(&self, transmit: Transmit) {
         match transmit {
-            Transmit::Subscribe(topic, bootstrap) => {
-                let future = self.transport.subscribe(topic, bootstrap);
-                drop(future)
-            }
+            Transmit::Subscribe(topic, bootstrap) => self.transport.subscribe(topic, bootstrap),
             Transmit::Unsubscribe(topic) => self.transport.unsubscribe(topic),
             Transmit::Send(channel, message) => self.transport.send(channel, message),
         }
@@ -184,6 +180,13 @@ impl Editor {
 
     fn handle_p2p_net_event(&mut self, event: net::Event) {
         match event {
+            net::Event::Joined(topic) => {
+                if self.session().is_ok_and(|session| session.topic() == topic) {
+                    log::info!("joined session {}", topic.fmt_short());
+                    self.set_status("joined session");
+                }
+                let _ = self.with_session(|session| session.transport_joined(topic));
+            }
             // Losing the session's topic loses the session.
             net::Event::Exit(Channel::Topic(topic))
                 if self.session().is_ok_and(|session| session.topic() == topic) =>
@@ -206,7 +209,7 @@ impl Editor {
         let p2p = self.p2p_mut()?;
         let session = p2p.session.get_or_insert_with(|| {
             let session = Session::create(p2p.transport.id(), name, rand::random());
-            drop(p2p.transport.subscribe(session.topic(), Vec::new()));
+            p2p.transport.subscribe(session.topic(), Vec::new());
             session
         });
         let topic = session.topic();
@@ -217,10 +220,7 @@ impl Editor {
         })
     }
 
-    pub fn join_session(
-        &mut self,
-        ticket: &str,
-    ) -> Result<impl Future<Output = Result<()>> + 'static> {
+    pub fn join_session(&mut self, ticket: &str) -> Result<()> {
         let name = self.config().p2p.name.clone();
         let p2p = self.p2p_mut()?;
         ensure!(p2p.session.is_none(), "already in a session");
@@ -232,13 +232,11 @@ impl Editor {
 
         let bootstrap = addr.id;
         p2p.transport.add_address(addr);
-        let joined = p2p.transport.subscribe(topic, vec![bootstrap]);
+        p2p.transport.subscribe(topic, vec![bootstrap]);
         let session = Session::join(p2p.transport.id(), name, topic, rand::random());
         p2p.session = Some(session);
         self.drain_session_queue();
-        Ok(joined.inspect_ok(move |_| {
-            log::info!("joined session {}", topic.fmt_short());
-        }))
+        Ok(())
     }
 
     pub async fn close_p2p(&self) {

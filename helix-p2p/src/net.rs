@@ -49,6 +49,7 @@ impl fmt::Display for Channel {
 /// What the service tells the editor.
 #[derive(Debug)]
 pub enum Event {
+    Joined(TopicId),
     Received(Channel, Bytes),
     Exit(Channel),
 }
@@ -58,7 +59,7 @@ pub enum Event {
 enum Request {
     Address(oneshot::Sender<EndpointAddr>),
     AddAddress(EndpointAddr),
-    Subscribe(TopicId, Vec<EndpointId>, oneshot::Sender<Result<()>>),
+    Subscribe(TopicId, Vec<EndpointId>),
     Unsubscribe(TopicId),
     Send(Channel, Bytes),
     Reset,
@@ -108,15 +109,9 @@ impl Service {
         self.request(Request::AddAddress(addr));
     }
 
-    /// The request is sent right away, so the future can be dropped.
-    pub fn subscribe(
-        &self,
-        topic: TopicId,
-        bootstrap: Vec<EndpointId>,
-    ) -> impl Future<Output = Result<()>> + 'static {
-        let (tx, rx) = oneshot::channel();
-        self.request(Request::Subscribe(topic, bootstrap, tx));
-        async move { rx.await.expect("actor should reply") }
+    /// With bootstrap peers, reports when it reaches one.
+    pub fn subscribe(&self, topic: TopicId, bootstrap: Vec<EndpointId>) {
+        self.request(Request::Subscribe(topic, bootstrap));
     }
 
     pub fn reset(&self) {
@@ -155,6 +150,8 @@ struct Actor {
     addresses: MemoryLookup,
     events: UnboundedSender<Event>,
     senders: HashMap<Channel, GossipSender>,
+    /// Messages to topics with no neighbors yet, which gossip would drop.
+    joining: HashMap<TopicId, Vec<Bytes>>,
     receivers: StreamMap<Channel, Events>,
     /// Connections that peers opened to us.
     incoming: UnboundedReceiver<Connection>,
@@ -199,6 +196,7 @@ impl Actor {
             addresses,
             events,
             senders: HashMap::new(),
+            joining: HashMap::new(),
             receivers: StreamMap::new(),
             incoming,
             peers: HashMap::new(),
@@ -216,7 +214,7 @@ impl Actor {
                     };
                     self.handle(request).await;
                 }
-                Some((channel, event)) = self.receivers.next() => self.on_event(channel, event),
+                Some((channel, event)) = self.receivers.next() => self.on_event(channel, event).await,
                 Some(connection) = self.incoming.recv() => self.add_peer(connection),
                 Some((peer, message)) = self.peer_messages.next() => {
                     self.on_peer_message(peer, message)
@@ -231,15 +229,13 @@ impl Actor {
                 let _ = chan.send(self.endpoint.addr());
             }
             Request::AddAddress(addr) => self.addresses.add_endpoint_info(addr),
-            Request::Subscribe(topic, bootstrap, chan) => {
-                let result = self.subscribe(topic, bootstrap).await;
-                if let Err(err) = &result {
+            Request::Subscribe(topic, bootstrap) => {
+                if let Err(err) = self.subscribe(topic, bootstrap).await {
                     self.exit(
                         Channel::Topic(topic),
                         format!("failed to subscribe: {err:#}"),
                     );
                 }
-                let _ = chan.send(result);
             }
             Request::Unsubscribe(topic) => self.unsubscribe(Channel::Topic(topic)),
             Request::Send(Channel::Peer(peer), message) => {
@@ -247,11 +243,7 @@ impl Actor {
                     self.exit(Channel::Peer(peer), format!("failed to send: {err:#}"));
                 }
             }
-            Request::Send(channel, message) => {
-                if let Err(err) = self.broadcast(channel, message).await {
-                    log::warn!("failed to broadcast: {err:#}")
-                }
-            }
+            Request::Send(Channel::Topic(topic), message) => self.broadcast(topic, message).await,
             Request::Reset => self.reset(),
             Request::Close(chan) => {
                 self.reset();
@@ -265,13 +257,10 @@ impl Actor {
 
     async fn subscribe(&mut self, topic: TopicId, bootstrap: Vec<EndpointId>) -> Result<()> {
         log::info!("subscribing to topic {}", topic.fmt_short());
-        let subscription = if bootstrap.is_empty() {
-            self.gossip.subscribe(topic, bootstrap).await?
-        } else {
-            // Wait until connected to a peer. This can stall the actor.
-            self.gossip.subscribe_and_join(topic, bootstrap).await?
-        };
-        log::info!("subscribed to topic {}", topic.fmt_short());
+        if !bootstrap.is_empty() {
+            self.joining.insert(topic, Vec::new());
+        }
+        let subscription = self.gossip.subscribe(topic, bootstrap).await?;
         self.add_subscription(Channel::Topic(topic), subscription);
         Ok(())
     }
@@ -284,6 +273,9 @@ impl Actor {
     }
 
     fn unsubscribe(&mut self, channel: Channel) {
+        if let Channel::Topic(topic) = channel {
+            self.joining.remove(&topic);
+        }
         self.senders.remove(&channel);
         self.receivers.remove(&channel);
         log::info!("unsubscribed from {channel}");
@@ -325,28 +317,49 @@ impl Actor {
         log::info!("disconnected from peer {}", peer.fmt_short());
     }
 
-    async fn broadcast(&mut self, channel: Channel, message: Bytes) -> Result<()> {
+    async fn broadcast(&mut self, topic: TopicId, message: Bytes) {
+        if let Some(queue) = self.joining.get_mut(&topic) {
+            queue.push(message);
+            return;
+        }
+        let channel = Channel::Topic(topic);
         let Some(sender) = self.senders.get(&channel) else {
-            return Ok(());
+            return;
         };
 
         log::trace!("broadcasting {} bytes to {channel}", message.len());
-        sender.broadcast(message).await?;
-        Ok(())
+        if let Err(err) = sender.broadcast(message).await {
+            log::warn!("failed to broadcast: {err:#}")
+        }
+    }
+
+    async fn joined(&mut self, topic: TopicId) {
+        let Some(queue) = self.joining.remove(&topic) else {
+            return;
+        };
+        log::info!("joined topic {}", topic.fmt_short());
+        for message in queue {
+            self.broadcast(topic, message).await;
+        }
+        let _ = self.events.send(Event::Joined(topic));
     }
 
     fn reset(&mut self) {
         self.senders.clear();
+        self.joining.clear();
         self.receivers.clear();
         self.peers.clear();
         self.peer_messages.clear();
         log::info!("left every topic and peer");
     }
 
-    fn on_event(&mut self, channel: Channel, event: Option<Result<GossipEvent, ApiError>>) {
+    async fn on_event(&mut self, channel: Channel, event: Option<Result<GossipEvent, ApiError>>) {
         match event {
             Some(Ok(GossipEvent::NeighborUp(id))) => {
                 log::debug!("connected to {} in {channel}", id.fmt_short());
+                if let Channel::Topic(topic) = channel {
+                    self.joined(topic).await;
+                }
             }
             Some(Ok(GossipEvent::NeighborDown(id))) => {
                 log::debug!("disconnected from {} in {channel}", id.fmt_short());
