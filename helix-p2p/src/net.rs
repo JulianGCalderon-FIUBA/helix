@@ -263,13 +263,14 @@ impl Actor {
     }
 
     async fn subscribe(&mut self, topic: TopicId, bootstrap: Vec<EndpointId>) -> Result<()> {
-        log::debug!("subscribing to topic {}", topic.fmt_short());
+        log::info!("subscribing to topic {}", topic.fmt_short());
         let subscription = if bootstrap.is_empty() {
             self.gossip.subscribe(topic, bootstrap).await?
         } else {
             // Wait until connected to a peer. This can stall the actor.
             self.gossip.subscribe_and_join(topic, bootstrap).await?
         };
+        log::info!("subscribed to topic {}", topic.fmt_short());
         self.add_subscription(Channel::Topic(topic), subscription);
         Ok(())
     }

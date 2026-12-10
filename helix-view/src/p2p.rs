@@ -235,7 +235,11 @@ impl Editor {
         let session = Session::join(p2p.transport.id(), name, topic, rand::random());
         p2p.session = Some(session);
         self.drain_session_queue();
-        Ok(joined)
+        Ok(async move {
+            joined.await?;
+            log::info!("joined session {}", topic.fmt_short());
+            Ok(())
+        })
     }
 
     pub async fn close_p2p(&self) {
