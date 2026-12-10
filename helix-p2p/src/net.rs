@@ -18,9 +18,12 @@ use iroh_gossip::{
     Gossip, ALPN,
 };
 use n0_future::{stream, StreamExt};
-use tokio::sync::{
-    mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender},
-    oneshot,
+use tokio::{
+    sync::{
+        mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender},
+        oneshot,
+    },
+    task::JoinSet,
 };
 use tokio_stream::{wrappers::UnboundedReceiverStream, StreamMap};
 
@@ -142,6 +145,12 @@ impl Service {
 type Events = stream::Boxed<Option<Result<GossipEvent, ApiError>>>;
 type PeerMessages = stream::Boxed<Result<Bytes>>;
 
+/// What the actor's tasks report back.
+enum Done {
+    Connected(EndpointId, Result<Connection>),
+    Sent(EndpointId, Result<()>),
+}
+
 struct Actor {
     endpoint: Endpoint,
     router: Router,
@@ -156,7 +165,11 @@ struct Actor {
     /// Connections that peers opened to us.
     incoming: UnboundedReceiver<Connection>,
     peers: HashMap<EndpointId, Connection>,
+    /// Messages to peers we are connecting to.
+    connecting: HashMap<EndpointId, Vec<Bytes>>,
     peer_messages: StreamMap<EndpointId, PeerMessages>,
+    /// Connecting and sending can take long, so they don't block the actor.
+    tasks: JoinSet<Done>,
 }
 
 impl Actor {
@@ -200,7 +213,9 @@ impl Actor {
             receivers: StreamMap::new(),
             incoming,
             peers: HashMap::new(),
+            connecting: HashMap::new(),
             peer_messages: StreamMap::new(),
+            tasks: JoinSet::new(),
         }
     }
 
@@ -219,6 +234,7 @@ impl Actor {
                 Some((peer, message)) = self.peer_messages.next() => {
                     self.on_peer_message(peer, message)
                 }
+                Some(Ok(done)) = self.tasks.join_next() => self.on_done(done),
             }
         }
     }
@@ -238,11 +254,7 @@ impl Actor {
                 }
             }
             Request::Unsubscribe(topic) => self.unsubscribe(Channel::Topic(topic)),
-            Request::Send(Channel::Peer(peer), message) => {
-                if let Err(err) = self.send_to_peer(peer, message).await {
-                    self.exit(Channel::Peer(peer), format!("failed to send: {err:#}"));
-                }
-            }
+            Request::Send(Channel::Peer(peer), message) => self.send_to_peer(peer, message),
             Request::Send(Channel::Topic(topic), message) => self.broadcast(topic, message).await,
             Request::Reset => self.reset(),
             Request::Close(chan) => {
@@ -281,22 +293,43 @@ impl Actor {
         log::info!("unsubscribed from {channel}");
     }
 
-    async fn send_to_peer(&mut self, peer: EndpointId, message: Bytes) -> Result<()> {
-        let connection = match self.peers.get(&peer) {
-            Some(connection) => connection.clone(),
-            None => {
-                // Wait until connected. This can stall the actor.
-                let connection = self.endpoint.connect(peer, PEER_ALPN).await?;
-                self.add_peer(connection.clone());
-                connection
-            }
-        };
+    fn send_to_peer(&mut self, peer: EndpointId, message: Bytes) {
+        if let Some(connection) = self.peers.get(&peer).cloned() {
+            log::trace!("sending {} bytes to {}", message.len(), peer.fmt_short());
+            self.tasks
+                .spawn(async move { Done::Sent(peer, write_to_peer(&connection, message).await) });
+        } else if let Some(queue) = self.connecting.get_mut(&peer) {
+            queue.push(message);
+        } else {
+            self.connecting.insert(peer, vec![message]);
+            let endpoint = self.endpoint.clone();
+            self.tasks.spawn(async move {
+                let connection = endpoint.connect(peer, PEER_ALPN).await;
+                Done::Connected(peer, connection.map_err(Into::into))
+            });
+        }
+    }
 
-        log::trace!("sending {} bytes to {}", message.len(), peer.fmt_short());
-        let mut send = connection.open_uni().await?;
-        send.write_all(&message).await?;
-        send.finish()?;
-        Ok(())
+    fn on_done(&mut self, done: Done) {
+        match done {
+            Done::Connected(peer, Ok(connection)) => {
+                let Some(queue) = self.connecting.remove(&peer) else {
+                    return;
+                };
+                self.add_peer(connection);
+                for message in queue {
+                    self.send_to_peer(peer, message);
+                }
+            }
+            Done::Connected(peer, Err(err)) => {
+                self.connecting.remove(&peer);
+                self.exit(Channel::Peer(peer), format!("failed to connect: {err:#}"));
+            }
+            Done::Sent(_, Ok(())) => {}
+            Done::Sent(peer, Err(err)) => {
+                self.exit(Channel::Peer(peer), format!("failed to send: {err:#}"))
+            }
+        }
     }
 
     fn add_peer(&mut self, connection: Connection) {
@@ -349,7 +382,10 @@ impl Actor {
         self.joining.clear();
         self.receivers.clear();
         self.peers.clear();
+        self.connecting.clear();
         self.peer_messages.clear();
+        // Aborts whatever is still connecting or sending.
+        self.tasks = JoinSet::new();
         log::info!("left every topic and peer");
     }
 
@@ -402,6 +438,13 @@ impl Actor {
         }
         let _ = self.events.send(Event::Exit(channel));
     }
+}
+
+async fn write_to_peer(connection: &Connection, message: Bytes) -> Result<()> {
+    let mut send = connection.open_uni().await?;
+    send.write_all(&message).await?;
+    send.finish()?;
+    Ok(())
 }
 
 async fn receive_from_peer(connection: &Connection) -> Result<Bytes> {
