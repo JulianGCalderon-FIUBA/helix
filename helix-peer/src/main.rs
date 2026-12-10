@@ -1,5 +1,3 @@
-//! A headless editor that joins a session and edits at random.
-
 mod peer;
 mod random;
 
@@ -19,6 +17,7 @@ const HELP: &str = "\
 USAGE:
     hx-peer [FLAGS]
 
+A headless editor that joins a session and edits at random.
 Without a ticket, hosts a session and prints its ticket.
 
 FLAGS:
@@ -82,28 +81,30 @@ async fn main() -> Result<()> {
         print!("{HELP}");
         return Ok(());
     }
+
     if let Some(path) = &args.log {
         helix_term::logging::init_file(log::LevelFilter::Info, path)?;
     }
 
     let mut config = editor::Config::default();
     config.p2p.name = args.name;
-    let mut peer = Peer::new(config, TYPING);
-    // Leaving unshares the host's documents, so it leaves last.
-    let wait = match args.ticket {
-        Some(_) => Duration::ZERO,
-        None => QUIET,
-    };
-    let mut driver = Random::new(args.ticket, Duration::from_millis(args.interval));
-    let duration = Duration::from_secs(args.duration);
-    peer.run(&mut driver, duration, QUIET).await;
 
-    // The report reads the session, so it comes before leaving.
-    let report = serde_json::to_string_pretty(&peer.report())?;
-    peer.leave(wait).await;
+    let mut peer = Peer::new(config, TYPING);
+    let mut driver = Random::new(args.ticket.clone(), Duration::from_millis(args.interval));
+    peer.run(&mut driver, Duration::from_secs(args.duration), QUIET)
+        .await;
+
+    let report = peer.report();
+    if args.ticket.is_none() {
+        peer.idle(QUIET).await;
+    }
+    peer.leave().await;
+
+    let report = serde_json::to_string_pretty(&report)?;
     match args.report {
         Some(path) => std::fs::write(path, report)?,
         None => println!("{report}"),
     }
+
     Ok(())
 }

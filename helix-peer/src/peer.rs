@@ -177,19 +177,8 @@ impl Peer {
         }
     }
 
-    /// Waits up to `wait` for the others to leave first, and then gives the
-    /// network a moment to tell them before the process exits.
-    pub async fn leave(&mut self, wait: Duration) {
-        let alone = async {
-            while self
-                .editor
-                .session()
-                .is_ok_and(|session| !session.peers().is_empty())
-            {
-                self.handle_event().await;
-            }
-        };
-        timeout(wait, alone).await.ok();
+    /// Gives the network a moment to tell the others before the process exits.
+    pub async fn leave(&mut self) {
         if self.editor.leave_session().is_ok() {
             self.idle(Duration::from_secs(1)).await;
         }
@@ -304,7 +293,7 @@ impl Peer {
         doc.selection(view.id).primary()
     }
 
-    async fn idle(&mut self, duration: Duration) {
+    pub async fn idle(&mut self, duration: Duration) {
         let handle = async {
             loop {
                 self.handle_event().await;
