@@ -584,6 +584,10 @@ impl Session {
         &self.documents
     }
 
+    pub fn replica_text(&self, id: SharedId) -> Option<String> {
+        self.replicas.get(&id).map(Replica::text)
+    }
+
     fn syncing(&self, id: SharedId) -> bool {
         self.pending.values().any(|(_, pending)| *pending == id)
     }
