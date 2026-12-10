@@ -336,10 +336,15 @@ impl Actor {
         let peer = connection.remote_id();
         log::info!("connected to peer {}", peer.fmt_short());
         // Each message comes in its own stream, so it needs no framing.
-        let messages = stream::unfold(connection.clone(), |connection| async move {
+        let mut messages = stream::unfold(connection.clone(), |connection| async move {
             Some((receive_from_peer(&connection).await, connection))
         })
         .boxed();
+        // Peers that connect to each other at once have two connections, and
+        // the other end may send on either.
+        if let Some(other) = self.peer_messages.remove(&peer) {
+            messages = messages.race(other).boxed();
+        }
         self.peers.insert(peer, connection);
         self.peer_messages.insert(peer, messages);
     }
