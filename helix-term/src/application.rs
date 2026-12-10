@@ -1371,6 +1371,7 @@ impl Application {
         }
 
         self.editor.close_language_servers(None).await;
+        self.editor.close_p2p().await;
 
         errs
     }

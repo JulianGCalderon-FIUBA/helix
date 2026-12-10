@@ -238,6 +238,12 @@ impl Editor {
         Ok(joined)
     }
 
+    pub async fn close_p2p(&self) {
+        if let Some(p2p) = &self.p2p {
+            p2p.transport.close().await;
+        }
+    }
+
     pub fn leave_session(&mut self) -> Result<()> {
         let p2p = self.p2p_mut()?;
         let session = p2p.session.take().context("not in a session")?;

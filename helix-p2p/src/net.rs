@@ -62,6 +62,7 @@ enum Request {
     Unsubscribe(TopicId),
     Send(Channel, Bytes),
     Reset,
+    Close(oneshot::Sender<()>),
 }
 
 #[derive(Clone)]
@@ -130,6 +131,12 @@ impl Service {
         self.request(Request::Send(channel, message));
     }
 
+    pub fn close(&self) -> impl Future<Output = ()> + 'static {
+        let (tx, rx) = oneshot::channel();
+        self.request(Request::Close(tx));
+        async move { rx.await.expect("actor should reply") }
+    }
+
     fn request(&self, request: Request) {
         self.requests
             .send(request)
@@ -142,7 +149,7 @@ type PeerMessages = stream::Boxed<Result<Bytes>>;
 
 struct Actor {
     endpoint: Endpoint,
-    _router: Router,
+    router: Router,
     gossip: Gossip,
     /// Addresses we were given.
     addresses: MemoryLookup,
@@ -187,7 +194,7 @@ impl Actor {
         Self {
             endpoint,
             gossip,
-            _router: router,
+            router,
             addresses,
             events,
             senders: HashMap::new(),
@@ -250,6 +257,13 @@ impl Actor {
                 }
             }
             Request::Reset => self.reset(),
+            Request::Close(chan) => {
+                // Also closes the endpoint.
+                if let Err(err) = self.router.shutdown().await {
+                    log::error!("failed to close: {err:#}");
+                }
+                let _ = chan.send(());
+            }
         }
     }
 
