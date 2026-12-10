@@ -92,6 +92,9 @@ pub struct Peer {
     compositor: Compositor,
     jobs: Jobs,
     typing: Duration,
+    /// Whether a host or join completed. The editor has a session as soon as
+    /// joining starts, even if it never completes.
+    joined: bool,
 }
 
 impl Peer {
@@ -127,6 +130,7 @@ impl Peer {
             compositor: Compositor::new(area),
             jobs,
             typing,
+            joined: false,
         }
     }
 
@@ -203,7 +207,7 @@ impl Peer {
             .collect();
         Report {
             name: self.editor.config().p2p.name.clone(),
-            connected: session.is_some(),
+            connected: self.joined && session.is_some(),
             docs,
         }
     }
@@ -213,9 +217,16 @@ impl Peer {
             Intent::Host => {
                 let ticket = self.editor.session_ticket()?.await;
                 println!("{ticket}");
+                self.joined = true;
             }
-            Intent::Join(ticket) => self.editor.join_session(&ticket)?.await?,
-            Intent::Leave => self.editor.leave_session()?,
+            Intent::Join(ticket) => {
+                self.editor.join_session(&ticket)?.await?;
+                self.joined = true;
+            }
+            Intent::Leave => {
+                self.editor.leave_session()?;
+                self.joined = false;
+            }
             Intent::Create { path, text } => {
                 self.editor.new_file(Action::Replace);
                 let doc = doc_mut!(self.editor);
